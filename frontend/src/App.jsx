@@ -9,14 +9,18 @@ function App() {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
 
+    // NEW: State to store the city name
+    const [locationName, setLocationName] = useState("Locating...");
+
     const onDrop = async (acceptedFiles) => {
         const file = acceptedFiles[0];
         if (!file) return;
 
-        setCurrentFile(file); // Save file info (contains size)
+        setCurrentFile(file);
         setLoading(true);
         setError(null);
         setReport(null);
+        setLocationName("Locating..."); // Reset location name
 
         const formData = new FormData();
         formData.append("image", file);
@@ -25,12 +29,37 @@ function App() {
             const response = await axios.post("http://localhost:8080/api/images/analyze", formData, {
                 headers: { "Content-Type": "multipart/form-data" },
             });
-            setReport(response.data);
+
+            const data = response.data;
+            setReport(data);
+
+            // NEW: If GPS found, call the free API to get City Name
+            if (data.hasGpsData) {
+                fetchLocationName(data.latitude, data.longitude);
+            }
+
         } catch (err) {
             console.error(err);
             setError("❌ Backend Connection Failed. Is IntelliJ Server running?");
         } finally {
             setLoading(false);
+        }
+    };
+
+    // NEW: Helper function to get City/Country from coordinates
+    const fetchLocationName = async (lat, lng) => {
+        try {
+            // Using a free Open Source API (BigDataCloud)
+            const geoUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=en`;
+            const geoResponse = await axios.get(geoUrl);
+
+            const city = geoResponse.data.city || geoResponse.data.locality || "";
+            const country = geoResponse.data.countryName || "";
+
+            setLocationName(`${city}, ${country}`);
+        } catch (error) {
+            console.error("Could not fetch location name", error);
+            setLocationName("Unknown Location");
         }
     };
 
@@ -62,7 +91,6 @@ function App() {
 
     const { getRootProps, getInputProps, isDragActive } = useDropzone({ onDrop });
 
-    // Helper: Convert "2025:11:28 15:25:01" -> Date & Time
     const formatDateTime = (rawString) => {
         if (!rawString) return { date: "Unknown", time: "--:--" };
         const parts = rawString.split(" ");
@@ -71,7 +99,6 @@ function App() {
         return { date, time };
     };
 
-    // Helper: Convert raw bytes to MB/KB
     const formatFileSize = (bytes) => {
         if (bytes === 0) return '0 Bytes';
         const k = 1024;
@@ -128,7 +155,6 @@ function App() {
                                 <p className="text-white break-all">{report.fileName}</p>
                             </div>
 
-                            {/* NEW: File Size Box */}
                             <div className="border-b border-gray-800 pb-2">
                                 <p className="text-xs text-gray-500 mb-1">FILE SIZE</p>
                                 <p className="text-white">{currentFile ? formatFileSize(currentFile.size) : "Unknown"}</p>
@@ -139,10 +165,21 @@ function App() {
                                 <p className="text-xs text-gray-500 mb-1">DEVICE MODEL</p>
                                 <p className="text-yellow-300 font-bold">{report.deviceModel || "Unknown Device"}</p>
                             </div>
+
+                            {/* UPDATED: Location Tag with City Name */}
                             <div className="border-b border-gray-800 pb-2">
-                                <p className="text-xs text-gray-500 mb-1">LOCATION TAG</p>
+                                <p className="text-xs text-gray-500 mb-1">LOCATION DATA</p>
                                 {report.hasGpsData ? (
-                                    <span className="text-red-500 font-bold bg-red-900/30 px-2 py-0.5 rounded animate-pulse">ON</span>
+                                    <div>
+                                        <span className="text-red-500 font-bold bg-red-900/30 px-2 py-0.5 rounded animate-pulse inline-block mb-1">ON</span>
+                                        {/* Shows the City Name here */}
+                                        <p className="text-red-300 text-sm font-bold mt-1">
+                                            📍 {locationName}
+                                        </p>
+                                        <p className="text-gray-500 text-xs">
+                                            {report.latitude.toFixed(4)}, {report.longitude.toFixed(4)}
+                                        </p>
+                                    </div>
                                 ) : (
                                     <span className="text-green-500 font-bold bg-green-900/30 px-2 py-0.5 rounded">OFF</span>
                                 )}
