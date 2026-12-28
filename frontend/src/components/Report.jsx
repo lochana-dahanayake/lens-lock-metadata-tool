@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import {
-    Camera, Clock, FileQuestion, ImageOff, Download, EyeOff, Fingerprint, Layers, ListTree, MapPin, Microscope, Route, ScanEye,
-    ShieldAlert, ShieldCheck, Sparkles,
+    Camera, Clock, FileQuestion, ImageOff, Download, EyeOff, Fingerprint, Layers, ListTree, MapPin, Microscope, Route,
+    ShieldAlert, ShieldCheck,
 } from 'lucide-react';
 import { displayUrl, phone } from '../viewable';
 import { Badge, Field, Panel, RiskGauge, Spinner } from './ui';
 import { formatSize, SEVERITY } from './theme';
-import { CleanPanel, ForensicsPanel, HiddenPanel, InsightPanel, LocationPanel, MetadataPanel } from './Panels';
+import { CleanPanel, ForensicsPanel, HiddenPanel, LocationPanel, MetadataPanel } from './Panels';
 
-export default function Report({ item, patch, caps }) {
+export default function Report({ item, patch }) {
     const { report, file } = item;
     const url = displayUrl(item);
     const [unshowable, setUnshowable] = useState(null);
@@ -20,7 +20,6 @@ export default function Report({ item, patch, caps }) {
         { id: 'metadata', label: 'Metadata', icon: ListTree, count: report.tagCount },
         { id: 'hidden', label: 'Hidden data', icon: EyeOff, count: hiddenCount },
         { id: 'forensics', label: 'Forensics', icon: Microscope },
-        { id: 'insight', label: 'AI vision', icon: ScanEye },
         { id: 'clean', label: 'Clean', icon: ShieldCheck },
     ];
 
@@ -55,6 +54,7 @@ export default function Report({ item, patch, caps }) {
                     </div>
                     <div className="grid gap-2 sm:grid-cols-3">
                         <Fact icon={MapPin} label="Location" onClick={() => setTab('location')} danger
+                            note={report.locationRemoved ? 'removed before upload' : null}
                             value={report.location && `${report.location.latitude.toFixed(5)}, ${report.location.longitude.toFixed(5)}`} />
                         <Fact icon={Clock} label={/created/.test(report.capture.takenAtSource) ? 'Created' : 'Taken'} onClick={() => setTab('overview')}
                             value={report.capture.takenAt || report.origin.filenameDate}
@@ -96,7 +96,6 @@ export default function Report({ item, patch, caps }) {
                 {tab === 'metadata' && <MetadataPanel report={report} />}
                 {tab === 'hidden' && <HiddenPanel report={report} imageUrl={url} />}
                 {tab === 'forensics' && <ForensicsPanel report={report} item={item} patch={patch} />}
-                {tab === 'insight' && <InsightPanel item={item} patch={patch} caps={caps} />}
                 {tab === 'clean' && <CleanPanel report={report} item={item} patch={patch} />}
             </div>
         </div>
@@ -130,7 +129,7 @@ function MissingNote({ report }) {
                 <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm text-zinc-400 marker:text-emerald-400">
                     <li>Ask the sender for the original, sent as a <span className="text-zinc-200">document or file</span> instead of a photo.</li>
                     <li>If it is your own photo, take it from the phone&apos;s gallery by cable or cloud backup, not from a chat.</li>
-                    {phone && <li>Phones can also remove the location during upload. Try again from a computer.</li>}
+                    {phone === 'android' && <li>Choose the photo with Files, not Photos or Gallery, so Android keeps the location.</li>}
                 </ul>
             )}
         </Panel>
@@ -151,7 +150,7 @@ function Overview({ report, goTo }) {
                 {findings.length === 0 ? (
                     <div className="flex items-center gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-200">
                         <ShieldCheck size={20} className="shrink-0" />
-                        Nothing personal is stored inside this file. What is visible in the picture itself is a separate question — see AI vision.
+                        Nothing personal is stored inside this file.
                     </div>
                 ) : (
                     <ul className="space-y-2">
@@ -229,13 +228,6 @@ function Overview({ report, goTo }) {
                     )}
                     {capture.timezone && <p className="mt-3 text-xs text-zinc-500">Device time zone: UTC{capture.timezone}</p>}
                 </Panel>
-
-                <button onClick={() => goTo('insight')} className="panel flex w-full items-center gap-3 p-4 text-left transition-colors hover:border-emerald-400/40">
-                    <Sparkles size={18} className="shrink-0 text-emerald-400" />
-                    <span className="text-sm text-zinc-300">
-                        Metadata is only half the story. <span className="text-white">Check what the picture itself reveals →</span>
-                    </span>
-                </button>
             </div>
         </div>
     );

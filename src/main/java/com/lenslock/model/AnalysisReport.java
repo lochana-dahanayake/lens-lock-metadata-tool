@@ -10,6 +10,8 @@ public record AnalysisReport(
         String summary,
         List<Finding> findings,
         Location location,
+        /* The GPS fields are present but blanked, which is how Android removes a location. */
+        boolean locationRemoved,
         Device device,
         Capture capture,
         Origin origin,
@@ -55,5 +57,5 @@ public record AnalysisReport(
 
     public record MetadataGroup(String name, String source, List<Tag> tags) {}
 
-    public record Engines(boolean exiftool, String exiftoolVersion, boolean ai) {}
+    public record Engines(boolean exiftool, String exiftoolVersion) {}
 }

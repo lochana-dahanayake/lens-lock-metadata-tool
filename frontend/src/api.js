@@ -34,8 +34,6 @@ export const errorLevels = (file) =>
 export const serverPreview = (file) =>
     http.post('/images/preview', form(file), { responseType: 'blob' }).then((r) => r.data);
 
-export const insight = (file) => http.post('/images/insight', form(file)).then((r) => r.data);
-
 export async function sanitize(file, options) {
     const res = await http.post('/images/sanitize', form(file, options), { responseType: 'blob' });
     const disposition = res.headers['content-disposition'] || '';

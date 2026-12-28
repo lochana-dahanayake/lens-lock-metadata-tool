@@ -1,6 +1,6 @@
 import { serverPreview } from './api';
 
-/** Formats every browser shows and the server can clean or send to AI vision as they are. */
+/** Formats every browser shows and the server can clean as they are. */
 const NATIVE = new Set(['JPEG', 'PNG', 'WEBP', 'GIF', 'BMP']);
 
 export const needsConversion = (format) => !NATIVE.has(format);
@@ -30,15 +30,12 @@ async function drawToJpeg(file) {
     return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
 }
 
-/** What to send for cleaning and AI vision: the converted JPEG when there is one, otherwise the upload. */
-export const workingFile = (item) => (item.view?.blob
+/** What to send for cleaning. TIFF is cleaned from the original; other converted formats only as a JPEG. */
+export const cleanSource = (item) => (item.view?.blob && item.report.file.format !== 'TIFF'
     ? new File([item.view.blob], `${item.file.name.replace(/\.[^.]+$/, '')}.jpg`, { type: 'image/jpeg' })
     : item.file);
 
-/** TIFF is cleaned from the original; other converted formats can only be cleaned as a JPEG. */
-export const cleanSource = (item) => (item.report.file.format === 'TIFF' ? item.file : workingFile(item));
-
 export const displayUrl = (item) => item.view?.url ?? item.url;
 
-/** 'android', 'ios' or null. Phones remove the location while handing a photo to a website. */
+/** 'android', 'ios' or null. Phones can remove the location while handing a photo to a website. */
 export const phone = /android/i.test(navigator.userAgent) ? 'android' : /iphone|ipad|ipod/i.test(navigator.userAgent) ? 'ios' : null;
