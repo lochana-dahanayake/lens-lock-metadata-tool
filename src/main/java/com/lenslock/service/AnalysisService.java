@@ -63,19 +63,17 @@ public class AnalysisService {
     private final ExifToolService exifTool;
     private final HiddenDataScanner hiddenScanner;
     private final OriginAnalyzer originAnalyzer;
-    private final AiInsightService ai;
 
     public AnalysisService(MetadataService metadataService, ExifToolService exifTool, HiddenDataScanner hiddenScanner,
-                           OriginAnalyzer originAnalyzer, AiInsightService ai) {
+                           OriginAnalyzer originAnalyzer) {
         this.metadataService = metadataService;
         this.exifTool = exifTool;
         this.hiddenScanner = hiddenScanner;
         this.originAnalyzer = originAnalyzer;
-        this.ai = ai;
     }
 
     public Engines engines() {
-        return new Engines(exifTool.available(), exifTool.version(), ai.available());
+        return new Engines(exifTool.available(), exifTool.version());
     }
 
     public AnalysisReport analyze(String filename, byte[] bytes) {
@@ -143,6 +141,7 @@ public class AnalysisService {
                             + (location.direction() != null ? String.format(", camera facing %.0f°", location.direction()) : "")
                             + ". Anyone who receives this file can see where it was taken, usually to within a few metres.", 45));
         }
+        boolean locationRemoved = location == null && gpsBlanked(md);
         String iptcPlace = join(index.first("Sub-location", "Iptc4xmpCore:Location"),
                 join(index.first("City", "photoshop:City"), index.first("Country/Primary Location Name", "photoshop:Country")));
         if (iptcPlace != null) {
@@ -301,11 +300,27 @@ public class AnalysisService {
 
         FileInfo file = new FileInfo(filename, bytes.length, format, Bytes.mime(format), width, height, sha256(bytes));
         return new AnalysisReport(file, score, level, summarise(findings, location, origin, index.embeddedCount()),
-                findings, location, device, capture, origin, timeline, hidden.items, thumbnail,
+                findings, location, locationRemoved, device, capture, origin, timeline, hidden.items, thumbnail,
                 index.groups(), index.embeddedCount(), engines());
     }
 
     // ------------------------------------------------------------------------------------------
+
+    /** Android's photo picker keeps the GPS fields but overwrites the position with zeros. */
+    private static boolean gpsBlanked(Metadata md) {
+        if (md == null) return false;
+        for (GpsDirectory gps : md.getDirectoriesOfType(GpsDirectory.class)) {
+            Rational[] lat = gps.getRationalArray(GpsDirectory.TAG_LATITUDE);
+            Rational[] lon = gps.getRationalArray(GpsDirectory.TAG_LONGITUDE);
+            if (lat != null && lon != null && allZero(lat) && allZero(lon)) return true;
+        }
+        return false;
+    }
+
+    private static boolean allZero(Rational[] values) {
+        for (Rational r : values) if (r.getNumerator() != 0) return false;
+        return true;
+    }
 
     private Location readLocation(Metadata md, TagIndex index) {
         if (md != null) {

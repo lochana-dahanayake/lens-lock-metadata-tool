@@ -32,16 +32,13 @@ Image privacy forensics. Drop a photo in and Lens-Lock shows everything the file
 
 **Shows what coordinates make possible.** When GPS is present, the location tab resolves the street address and looks up the historical weather at that place and hour.
 
-## Optional engines
+## Optional engine
 
-Both are detected at startup and shown in the header.
+Detected at startup and shown in the header.
 
 | Engine | What it adds | How to enable |
 | --- | --- | --- |
 | ExifTool | Deeper vendor maker-note decoding (shutter counts, internal serials, lens IDs) | On Windows run `powershell -ExecutionPolicy Bypass -File scripts/get-exiftool.ps1`, which downloads the official build into `tools/exiftool`. Elsewhere install it on `PATH`, or set `lenslock.exiftool.path` in `application.properties`. |
-| AI vision | Reads the picture itself: likely location from visual clues, legible text, sensitive items in frame, what to crop before sharing | Set `ANTHROPIC_API_KEY` in the environment before starting the backend. The model is `lenslock.ai.model` (default `claude-opus-5-5`). |
-
-AI vision only runs when you click the button, and it sends a downscaled copy of that image to the Claude API. Each run is billed to your API key.
 
 ## Running it
 
@@ -71,24 +68,23 @@ the values ExifTool reports for them, with and without ExifTool installed. The b
 
 | Method | Path | Returns |
 | --- | --- | --- |
-| `GET` | `/api/capabilities` | Which optional engines are active |
+| `GET` | `/api/capabilities` | Whether ExifTool is active |
 | `POST` | `/api/images/analyze` | The full report as JSON |
 | `POST` | `/api/images/sanitize` | The cleaned file. Form fields `keepOrientation`, `keepColorProfile` (both default `true`). Headers `X-LensLock-Lossless` and `X-LensLock-Removed` describe what happened. |
 | `POST` | `/api/images/preview` | An upright JPEG of files browsers cannot show, such as RAW and TIFF |
 | `POST` | `/api/images/ela` | Error level map as PNG |
-| `POST` | `/api/images/insight` | AI analysis of the visible content |
 
 All `POST` endpoints take a multipart field named `image`, up to 100 MB.
 
 ## How it is built
 
-- **Backend:** Spring Boot 4, Java 17. `metadata-extractor` for tag parsing, TwelveMonkeys ImageIO for WebP and CMYK JPEG decoding, the Anthropic Java SDK for AI vision. The JPEG, PNG and WebP container parsing, hidden-data scan and lossless rewriting are in `com.lenslock.forensics` and `com.lenslock.service`.
+- **Backend:** Spring Boot 4, Java 17. `metadata-extractor` for tag parsing, TwelveMonkeys ImageIO for WebP and CMYK JPEG decoding. The JPEG, PNG and WebP container parsing, hidden-data scan and lossless rewriting are in `com.lenslock.forensics` and `com.lenslock.service`.
 - **Frontend:** React 19, Vite, Tailwind CSS, Leaflet.
 - Files are processed in memory and never written to disk, except for a temporary file while ExifTool runs.
 
 ## Privacy notes
 
 - When a photo has GPS data, the location tab sends those coordinates to Esri and OpenStreetMap (map tiles and address) and Open-Meteo (weather).
-- Android usually removes the GPS location when a photo is picked for a website, and iPhones can too. Check photos from a computer to see everything that is in them.
+- Android blanks the GPS position of photos picked from Photos or Gallery. On Android the upload button therefore opens the file chooser: pick the photo with Files (Internal storage › DCIM › Camera) to keep the location. On iPhone, check that Location is on under Options in the photo picker.
 - Sharing a photo as a file or "document" in chat apps keeps all of its metadata. Sending it as a normal photo usually strips it.
 - A clean file can still show where it was taken. A street sign in frame is not metadata.

@@ -9,6 +9,9 @@ import { formatSize } from './components/theme';
 
 const ACCEPT = { 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.avif', '.tif', '.tiff', '.gif', '.bmp', '.jxl', '.jp2', '.psd',
     '.dng', '.cr2', '.cr3', '.crw', '.nef', '.nrw', '.arw', '.sr2', '.raf', '.rw2', '.rwl', '.orf', '.pef', '.srw', '.mrw', '.x3f', '.iiq', '.gpr'] };
+// Chrome on Android opens the photo picker, which blanks the GPS position, when a page asks for images only. Asking for
+// a general type as well makes it open the file chooser, which hands over the original file.
+if (phone === 'android') ACCEPT['application/octet-stream'] = [];
 const MAX_SIZE = 100 * 1024 * 1024;
 const PARALLEL = 3;
 
@@ -127,8 +130,6 @@ export default function App() {
                                 <EngineChip on label="Metadata engine" hint="EXIF, maker notes, XMP, IPTC, ICC" />
                                 <EngineChip on={caps.exiftool} label={caps.exiftool ? `ExifTool ${caps.exiftoolVersion}` : 'ExifTool'}
                                     hint={caps.exiftool ? 'Deep maker-note decoding is active' : 'Not installed. Install ExifTool for deeper maker-note decoding.'} />
-                                <EngineChip on={caps.ai} label="AI vision"
-                                    hint={caps.ai ? 'Visual content analysis is available' : 'Set ANTHROPIC_API_KEY on the server to enable'} />
                             </>
                         )}
                     </div>
@@ -211,7 +212,7 @@ export default function App() {
                                 <p className="mt-2 text-sm text-rose-200">{active.error}</p>
                             </div>
                         )}
-                        {active?.status === 'done' && <Report key={active.id} item={active} patch={patch} caps={caps} />}
+                        {active?.status === 'done' && <Report key={active.id} item={active} patch={patch} />}
                     </section>
                 </main>
             )}
@@ -283,12 +284,17 @@ function Landing({ open }) {
                 <span className="text-sm text-zinc-500">JPEG, PNG, WebP, HEIC, TIFF and RAW · several at once · up to 100 MB each</span>
             </button>
             {phone && (
-                <p className="mx-auto mt-4 flex max-w-2xl items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-left text-sm leading-relaxed text-amber-100">
+                <div className="mx-auto mt-4 flex max-w-2xl items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-left text-sm leading-relaxed text-amber-100">
                     <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-300" />
-                    {phone === 'android'
-                        ? 'Android usually removes the GPS location when you pick a photo for a website. For the full picture, copy the photo to a computer and check it there.'
-                        : 'iPhone can remove the location when you pick a photo. In the photo picker, tap Options and turn on Location first.'}
-                </p>
+                    {phone === 'android' ? (
+                        <p>
+                            <span className="font-medium text-amber-50">To include the location, choose the photo with Files.</span> Open
+                            Internal storage › DCIM › Camera. Android removes the location from photos picked in Photos or Gallery.
+                        </p>
+                    ) : (
+                        <p>To include the location, tap Options in the photo picker and make sure Location is on.</p>
+                    )}
+                </div>
             )}
             <p className="mt-3 text-center text-xs text-zinc-600">
                 Files are processed in memory by your own local server and never stored.

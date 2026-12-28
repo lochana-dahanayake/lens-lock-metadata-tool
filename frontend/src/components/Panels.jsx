@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
     Archive, ArrowRight, Binary, CheckCircle2, CloudSun, Compass, Download, ExternalLink, EyeOff, FileText, Film,
-    Fingerprint, Image as ImageIcon, MapPin, MapPinOff, Microscope, Mountain, ScanEye, Search, ShieldCheck, Sparkles,
+    Fingerprint, Image as ImageIcon, MapPin, MapPinOff, Microscope, Mountain, Search, ShieldCheck, Sparkles,
     Stamp, Type,
 } from 'lucide-react';
-import { analyze, describeError, download, errorLevels, insight, reverseGeocode, sanitize, weatherAt } from '../api';
-import { cleanSource, needsConversion, workingFile } from '../viewable';
+import { analyze, describeError, download, errorLevels, reverseGeocode, sanitize, weatherAt } from '../api';
+import { cleanSource, needsConversion, phone } from '../viewable';
 import MapDisplay from './MapDisplay';
 import { Badge, Empty, ErrorNote, Field, Panel, RiskGauge, Spinner } from './ui';
 import { formatSize } from './theme';
@@ -32,10 +32,11 @@ export function LocationPanel({ report, item, patch }) {
     if (!loc) {
         return (
             <Panel>
-                <Empty icon={MapPinOff} title="No coordinates are stored in this file">
-                    Either location tagging was off, or a platform removed it. That cannot be recovered from the file.
+                <Empty icon={MapPinOff} title={report.locationRemoved ? 'The location was removed from this photo' : 'No coordinates are stored in this file'}>
+                    {report.locationRemoved
+                        ? `The photo had a GPS position, but it was blanked before it got here. Android does this when a photo is picked from Photos or Gallery. ${phone === 'android' ? 'Add it again and choose it with Files instead: Internal storage › DCIM › Camera.' : 'Copy the photo from the phone by cable, or choose it with the Files app.'}`
+                        : 'Either location tagging was off, or a platform removed it. That cannot be recovered from the file.'}
                     {report.origin.filenameDate && ` The filename still leaks a date: ${report.origin.filenameDate}.`}
-                    {' '}The picture itself may still show where it was taken — run AI vision to check.
                 </Empty>
             </Panel>
         );
@@ -314,116 +315,6 @@ export function ForensicsPanel({ report, item, patch }) {
                     </div>
                 </div>
             </Panel>
-        </div>
-    );
-}
-
-// ---- AI vision ----------------------------------------------------------------------------------
-
-export function InsightPanel({ item, patch, caps }) {
-    const state = item.insight;
-
-    const run = async () => {
-        patch(item.id, { insight: { status: 'loading' } });
-        try {
-            patch(item.id, { insight: { status: 'done', data: await insight(workingFile(item)) } });
-        } catch (err) {
-            patch(item.id, { insight: { status: 'error', error: await describeError(err) } });
-        }
-    };
-
-    if (state?.status === 'done') return <InsightResult data={state.data} />;
-
-    return (
-        <Panel>
-            <div className="mx-auto flex max-w-xl flex-col items-center gap-4 py-8 text-center">
-                <ScanEye size={30} className="text-emerald-400" />
-                <h3 className="text-base font-semibold text-white">What does the picture itself reveal?</h3>
-                <p className="text-sm leading-relaxed text-zinc-400">
-                    Removing metadata does nothing about a street sign, a landmark or a letter on the table. This pass reads the
-                    visible content and reports where the photo was probably taken, any legible text, and anything in frame worth
-                    cropping out before you share it.
-                </p>
-                {caps?.ai ? (
-                    <>
-                        {item.view?.status === 'loading' ? <Spinner label="Preparing the picture…" /> : state?.status === 'loading' ? <Spinner label="Examining the image… this can take a little while" /> : (
-                            <button onClick={run} className="btn-primary"><Sparkles size={16} /> Analyse visible content</button>
-                        )}
-                        <p className="text-xs text-zinc-600">This sends a downscaled copy of the image to the Claude API. Nothing is sent until you click.</p>
-                    </>
-                ) : (
-                    <div className="w-full rounded-lg border border-ink-600 bg-ink-850 p-4 text-left text-sm text-zinc-400">
-                        <p className="font-medium text-zinc-200">Not enabled on this server</p>
-                        <p className="mt-1">Set an Anthropic API key before starting the backend, then reload:</p>
-                        <pre className="mt-2 overflow-x-auto rounded bg-ink-950 p-2 font-mono text-xs text-emerald-300">$env:ANTHROPIC_API_KEY = "sk-ant-…"{'\n'}./mvnw spring-boot:run</pre>
-                    </div>
-                )}
-                <ErrorNote>{state?.error}</ErrorNote>
-            </div>
-        </Panel>
-    );
-}
-
-function InsightResult({ data }) {
-    const guess = data.locationEstimate;
-    return (
-        <div className="grid gap-5 xl:grid-cols-2">
-            <Panel title="Scene" icon={ScanEye} action={<Badge level={data.exposureLevel === 'HIGH' ? 'HIGH' : data.exposureLevel === 'MEDIUM' ? 'MEDIUM' : 'LOW'}>{data.exposureLevel} EXPOSURE</Badge>}>
-                <p className="text-sm leading-relaxed text-zinc-300">{data.sceneSummary}</p>
-                <div className="mt-4 grid grid-cols-2 gap-4">
-                    <Field label="Setting" value={data.settingType} mono={false} />
-                    <Field label="People visible" value={String(data.peopleCount)} />
-                    <div className="col-span-2"><Field label="Time estimate" value={data.timeEstimate} mono={false} /></div>
-                </div>
-            </Panel>
-
-            <Panel title="Location from visual clues" icon={MapPin} action={guess && <Badge level={guess.confidence === 'HIGH' ? 'CRITICAL' : guess.confidence === 'MEDIUM' ? 'MEDIUM' : 'INFO'}>{guess.confidence} CONFIDENCE</Badge>}>
-                <p className="text-lg font-medium text-white">{guess?.bestGuess || 'Unknown'}</p>
-                <p className="mt-1 text-sm text-zinc-400">{guess?.reasoning}</p>
-                {data.locationClues?.length > 0 && (
-                    <ul className="mt-4 space-y-2">
-                        {data.locationClues.map((c, i) => (
-                            <li key={i} className="rounded-lg bg-ink-850 p-2.5 text-sm">
-                                <span className="text-zinc-100">{c.clue}</span>
-                                <span className="text-zinc-500"> → {c.inference}</span>
-                            </li>
-                        ))}
-                    </ul>
-                )}
-            </Panel>
-
-            <Panel title={`Sensitive items in frame (${data.sensitiveItems?.length || 0})`} icon={EyeOff}>
-                {data.sensitiveItems?.length ? (
-                    <ul className="space-y-2">
-                        {data.sensitiveItems.map((s, i) => (
-                            <li key={i} className="rounded-lg bg-ink-850 p-3">
-                                <div className="flex items-center gap-2">
-                                    <Badge level={s.risk === 'HIGH' ? 'HIGH' : s.risk === 'MEDIUM' ? 'MEDIUM' : 'LOW'} />
-                                    <span className="text-sm font-medium text-zinc-100">{s.item}</span>
-                                </div>
-                                <p className="mt-1 text-sm text-zinc-400">{s.why}</p>
-                            </li>
-                        ))}
-                    </ul>
-                ) : <p className="text-sm text-zinc-500">Nothing sensitive spotted in the visible content.</p>}
-            </Panel>
-
-            <div className="space-y-5">
-                <Panel title="Legible text" icon={Type}>
-                    {data.visibleText?.length ? (
-                        <ul className="flex flex-wrap gap-2">
-                            {data.visibleText.map((t, i) => <li key={i} className="rounded border border-ink-600 bg-ink-950 px-2 py-1 font-mono text-xs text-zinc-200">{t}</li>)}
-                        </ul>
-                    ) : <p className="text-sm text-zinc-500">No readable text.</p>}
-                </Panel>
-                <Panel title="Before you share" icon={ShieldCheck}>
-                    <ul className="space-y-2 text-sm text-zinc-300">
-                        {(data.recommendations || []).map((r, i) => (
-                            <li key={i} className="flex gap-2"><CheckCircle2 size={15} className="mt-0.5 shrink-0 text-emerald-400" />{r}</li>
-                        ))}
-                    </ul>
-                </Panel>
-            </div>
         </div>
     );
 }

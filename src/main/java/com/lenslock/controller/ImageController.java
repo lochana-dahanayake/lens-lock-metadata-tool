@@ -1,10 +1,7 @@
 package com.lenslock.controller;
 
-import com.anthropic.errors.AnthropicException;
 import com.lenslock.forensics.Bytes;
-import com.lenslock.model.AiInsight;
 import com.lenslock.model.AnalysisReport;
-import com.lenslock.service.AiInsightService;
 import com.lenslock.service.AnalysisService;
 import com.lenslock.service.ElaService;
 import com.lenslock.service.PreviewService;
@@ -42,15 +39,13 @@ public class ImageController {
     private final AnalysisService analysis;
     private final SanitizeService sanitizer;
     private final ElaService ela;
-    private final AiInsightService ai;
     private final PreviewService previews;
 
-    public ImageController(AnalysisService analysis, SanitizeService sanitizer, ElaService ela, AiInsightService ai,
+    public ImageController(AnalysisService analysis, SanitizeService sanitizer, ElaService ela,
                            PreviewService previews) {
         this.analysis = analysis;
         this.sanitizer = sanitizer;
         this.ela = ela;
-        this.ai = ai;
         this.previews = previews;
     }
 
@@ -87,12 +82,6 @@ public class ImageController {
         return ela.errorLevels(file.getBytes());
     }
 
-    /** What the visible content reveals. Sends the image to the Claude API; only runs on request. */
-    @PostMapping("/images/insight")
-    public AiInsight insight(@RequestParam("image") MultipartFile file) throws IOException {
-        return ai.inspect(file.getOriginalFilename(), file.getBytes());
-    }
-
     /** An upright JPEG of files browsers cannot show, such as RAW and TIFF. */
     @PostMapping(value = "/images/preview", produces = MediaType.IMAGE_JPEG_VALUE)
     public byte[] preview(@RequestParam("image") MultipartFile file) throws IOException {
@@ -116,12 +105,6 @@ public class ImageController {
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     ResponseEntity<Map<String, String>> tooLarge(MaxUploadSizeExceededException e) {
         return error(HttpStatus.CONTENT_TOO_LARGE, "That file is larger than the 100 MB upload limit.");
-    }
-
-    @ExceptionHandler(AnthropicException.class)
-    ResponseEntity<Map<String, String>> aiFailed(AnthropicException e) {
-        log.warn("AI analysis failed", e);
-        return error(HttpStatus.BAD_GATEWAY, "AI analysis failed: " + e.getMessage());
     }
 
     @ExceptionHandler(Exception.class)

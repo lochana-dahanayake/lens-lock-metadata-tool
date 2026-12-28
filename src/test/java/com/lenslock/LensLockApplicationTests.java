@@ -12,12 +12,15 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.zip.CRC32;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -82,6 +85,14 @@ class LensLockApplicationTests {
                 () -> analysis.analyze("notes.txt", "just some text".getBytes(StandardCharsets.UTF_8)));
     }
 
+    @Test
+    void locationBlankedByAndroidIsReportedAsRemoved() throws Exception {
+        AnalysisReport report = analysis.analyze("photo.jpg", withExif(Bytes.encode(picture(), "jpg"), blankedGps()));
+        assertNull(report.location());
+        assertTrue(report.locationRemoved());
+        assertFalse(analysis.analyze("photo.jpg", Bytes.encode(picture(), "jpg")).locationRemoved());
+    }
+
     // ---- fixtures -------------------------------------------------------------------------------
 
     private static BufferedImage picture() {
@@ -121,6 +132,29 @@ class LensLockApplicationTests {
         out.writeBytes(comment);
         out.write(jpeg, 2, jpeg.length - 2);
         out.writeBytes("PK\u0003\u0004hidden-archive-bytes".getBytes(StandardCharsets.ISO_8859_1));
+        return out.toByteArray();
+    }
+
+    /** A GPS block whose latitude and longitude are 0/0, the way Android's photo picker leaves them. */
+    private static byte[] blankedGps() {
+        ByteBuffer b = ByteBuffer.allocate(128);
+        b.put(new byte[]{'M', 'M', 0, 42}).putInt(8);
+        b.putShort((short) 1).putShort((short) 0x8825).putShort((short) 4).putInt(1).putInt(26).putInt(0);
+        b.putShort((short) 4);
+        b.putShort((short) 1).putShort((short) 2).putInt(2).put(new byte[]{'N', 0, 0, 0});
+        b.putShort((short) 2).putShort((short) 5).putInt(3).putInt(80);
+        b.putShort((short) 3).putShort((short) 2).putInt(2).put(new byte[]{'E', 0, 0, 0});
+        b.putShort((short) 4).putShort((short) 5).putInt(3).putInt(104);
+        return b.array();
+    }
+
+    private static byte[] withExif(byte[] jpeg, byte[] tiff) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write(jpeg, 0, 2);
+        out.writeBytes(new byte[]{(byte) 0xFF, (byte) 0xE1, 0, (byte) (2 + 6 + tiff.length)});
+        out.writeBytes("Exif\0\0".getBytes(StandardCharsets.ISO_8859_1));
+        out.writeBytes(tiff);
+        out.write(jpeg, 2, jpeg.length - 2);
         return out.toByteArray();
     }
 
