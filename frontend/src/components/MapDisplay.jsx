@@ -32,7 +32,7 @@ export default function MapDisplay({ lat, lng, accuracy, direction }) {
     const [layer, setLayer] = useState('satellite');
     const [failed, setFailed] = useState(false);
     return (
-        <div className="relative z-0 h-96 overflow-hidden xl:h-[31rem] rounded-lg border border-ink-700">
+        <div className="relative z-0 h-96 overflow-hidden xl:h-[31rem] ">
             <MapContainer center={[lat, lng]} zoom={17} scrollWheelZoom={false} style={{ height: '100%', width: '100%' }}>
                 <TileLayer key={layer} {...LAYERS[layer]}
                     eventHandlers={{ tileerror: () => setFailed(true), tileload: () => setFailed(false) }} />
@@ -50,17 +50,17 @@ export default function MapDisplay({ lat, lng, accuracy, direction }) {
                 </CircleMarker>
             </MapContainer>
             {failed && (
-                <p className="absolute inset-x-3 bottom-8 z-[1000] rounded-md bg-ink-950/90 px-3 py-2 text-center text-xs text-amber-200">
+                <p className="absolute inset-x-3 bottom-8 z-[1000] bg-paper px-3 py-2 text-center text-sm text-caution">
                     Map tiles could not be loaded. Check your internet connection, or open the position in Google Maps below.
                 </p>
             )}
-            <div className="absolute right-3 top-3 z-[1000] flex overflow-hidden rounded-md border border-ink-600 bg-ink-950/90 text-xs">
+            <div className="absolute right-3 top-3 z-[1000] flex overflow-hidden bg-paper text-sm shadow">
                 {Object.keys(LAYERS).map((name) => (
                     <button
                         key={name}
                         aria-pressed={layer === name}
                         onClick={() => { setLayer(name); setFailed(false); }}
-                        className={`px-2.5 py-1.5 capitalize ${layer === name ? 'bg-emerald-400 text-ink-950' : 'text-zinc-300 hover:bg-ink-800'}`}
+                        className={`px-3 py-1.5 capitalize ${layer === name ? 'bg-ink font-semibold text-page' : 'hover:bg-tray'}`}
                     >
                         {name}
                     </button>

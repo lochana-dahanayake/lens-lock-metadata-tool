@@ -213,7 +213,7 @@ public class AnalysisService {
         }
         if (make != null || model != null) {
             findings.add(new Finding("MEDIUM", "Device", "Capture device identified",
-                    join(make, model) + (lens != null ? " with " + lens : "") + ".", 8));
+                    deviceName(make, model) + (lens != null ? " with " + lens : "") + ".", 8));
         }
         if (takenAt != null) {
             findings.add(new Finding("MEDIUM", "Time", "Capture time recorded",
@@ -268,7 +268,7 @@ public class AnalysisService {
             if (thumbnail.differsFromImage()) {
                 findings.add(new Finding("HIGH", "Hidden data", "Embedded preview does not match the image",
                         "The file carries a small preview that looks different from the main picture. That happens when "
-                                + "an image is cropped or edited by software that forgets to update the preview — the "
+                                + "an image is cropped or edited by software that forgets to update the preview, and the "
                                 + "preview still shows the original.", 20));
             } else {
                 findings.add(new Finding("INFO", "Hidden data", "Embedded preview thumbnail",
@@ -299,7 +299,7 @@ public class AnalysisService {
         String level = score >= 70 ? "CRITICAL" : score >= 40 ? "HIGH" : score >= 15 ? "MEDIUM" : score > 0 ? "LOW" : "CLEAN";
 
         FileInfo file = new FileInfo(filename, bytes.length, format, Bytes.mime(format), width, height, sha256(bytes));
-        return new AnalysisReport(file, score, level, summarise(findings, location, origin, index.embeddedCount()),
+        return new AnalysisReport(file, score, level, summarise(findings, location),
                 findings, location, locationRemoved, device, capture, origin, timeline, hidden.items, thumbnail,
                 index.groups(), index.embeddedCount(), engines());
     }
@@ -459,9 +459,9 @@ public class AnalysisService {
         return da < 1 || db < 1 ? 1 : num / Math.sqrt(da * db);
     }
 
-    private static String summarise(List<Finding> findings, Location location, Origin origin, int embedded) {
+    private static String summarise(List<Finding> findings, Location location) {
         if (findings.stream().mapToInt(Finding::points).sum() == 0) {
-            return "No personal data found inside this file. " + origin.verdict() + ".";
+            return "This file holds no personal data.";
         }
         Set<String> exposed = new LinkedHashSet<>();
         if (location != null) exposed.add("the exact place it was taken");
@@ -478,8 +478,7 @@ public class AnalysisService {
         String list = String.join(", ", exposed);
         int last = list.lastIndexOf(", ");
         if (last > 0) list = list.substring(0, last) + " and" + list.substring(last + 1);
-        return "This file reveals " + (list.isEmpty() ? "some minor details" : list) + " — " + embedded
-                + " embedded tag" + (embedded == 1 ? "" : "s") + " in total.";
+        return "This file reveals " + (list.isEmpty() ? "some minor details" : list) + ".";
     }
 
     private static int severityRank(String s) {
@@ -546,6 +545,13 @@ public class AnalysisService {
 
     private static String or(String a, String b) {
         return a != null && !a.isBlank() ? a : (b != null && !b.isBlank() ? b : null);
+    }
+
+    /** "NIKON D3S" rather than "NIKON CORPORATION NIKON D3S". */
+    static String deviceName(String make, String model) {
+        if (make == null || model == null) return make == null ? model : make;
+        String brand = make.trim().split("\\s+")[0];
+        return model.toLowerCase(Locale.ROOT).startsWith(brand.toLowerCase(Locale.ROOT)) ? model : make + " " + model;
     }
 
     private static String joinTime(String date, String time) {

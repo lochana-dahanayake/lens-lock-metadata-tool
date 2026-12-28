@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDropzone } from 'react-dropzone';
-import { AlertTriangle, Aperture, EyeOff, FileSearch, ImagePlus, MapPin, ShieldCheck, Trash2, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { analyze, describeError, download, getCapabilities, sanitize } from './api';
 import { cleanSource, displayUrl, needsConversion, phone, toJpeg } from './viewable';
 import Report from './components/Report';
 import { Badge, Spinner } from './components/ui';
-import { formatSize } from './components/theme';
+import { SEVERITY } from './components/theme';
 
 const ACCEPT = { 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.avif', '.tif', '.tiff', '.gif', '.bmp', '.jxl', '.jp2', '.psd',
     '.dng', '.cr2', '.cr3', '.crw', '.nef', '.nrw', '.arw', '.sr2', '.raf', '.rw2', '.rwl', '.orf', '.pef', '.srw', '.mrw', '.x3f', '.iiq', '.gpr'] };
@@ -14,6 +14,7 @@ const ACCEPT = { 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif',
 if (phone === 'android') ACCEPT['application/octet-stream'] = [];
 const MAX_SIZE = 100 * 1024 * 1024;
 const PARALLEL = 3;
+const EXAMPLE = '/example-aurora.jpg';
 
 export default function App() {
     const [items, setItems] = useState([]);
@@ -67,6 +68,11 @@ export default function App() {
         next();
     }, [patch]);
 
+    const openExample = async () => {
+        const blob = await (await fetch(EXAMPLE)).blob();
+        onDrop([new File([blob], 'aurora.jpg', { type: 'image/jpeg' })]);
+    };
+
     const onDropRejected = useCallback((list) => {
         const big = list.filter((r) => r.errors.some((e) => e.code === 'file-too-large'));
         const names = list.slice(0, 3).map((r) => r.file.name).join(', ') + (list.length > 3 ? ` and ${list.length - 3} more` : '');
@@ -106,110 +112,79 @@ export default function App() {
         <div {...getRootProps()} className="min-h-screen">
             <input {...getInputProps()} />
             {isDragActive && (
-                <div className="pointer-events-none fixed inset-0 z-[2000] flex items-center justify-center bg-ink-950/80 backdrop-blur-sm">
-                    <div className="rounded-2xl border-2 border-dashed border-emerald-400 px-16 py-12 text-lg font-medium text-emerald-300">
-                        Drop to analyse
-                    </div>
+                <div className="pointer-events-none fixed inset-0 z-[2000] flex items-center justify-center bg-page/95 text-3xl font-bold text-ink">
+                    Drop to add
                 </div>
             )}
 
-            <header className="border-b border-ink-700/70 bg-ink-950/70 backdrop-blur">
-                <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-3.5">
-                    <div className="flex items-center gap-3">
-                        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-400/10 ring-1 ring-emerald-400/30">
-                            <Aperture size={19} className="text-emerald-400" />
-                        </div>
-                        <div>
-                            <h1 className="text-[15px] font-semibold leading-tight text-white">Lens-Lock</h1>
-                            <p className="text-xs text-zinc-500">Image privacy forensics</p>
-                        </div>
-                    </div>
-                    <div className="flex items-center gap-2 text-xs">
-                        {caps && (
-                            <>
-                                <EngineChip on label="Metadata engine" hint="EXIF, maker notes, XMP, IPTC, ICC" />
-                                <EngineChip on={caps.exiftool} label={caps.exiftool ? `ExifTool ${caps.exiftoolVersion}` : 'ExifTool'}
-                                    hint={caps.exiftool ? 'Deep maker-note decoding is active' : 'Not installed. Install ExifTool for deeper maker-note decoding.'} />
-                            </>
-                        )}
-                    </div>
-                </div>
+            <header className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-1 px-5 py-5 sm:px-8">
+                <h1 className="flex items-center gap-2.5 text-xl font-bold">
+                    <img src="/favicon.svg" alt="" className="h-6 w-6" /> Lens-Lock
+                </h1>
+                {caps && !caps.exiftool && (
+                    <p className="text-sm text-soft">ExifTool is not installed, so some camera details may be missing.</p>
+                )}
             </header>
 
             {serverDown && (
-                <div className="border-b border-rose-500/30 bg-rose-500/10 px-5 py-2 text-center text-sm text-rose-200">
-                    Cannot reach the Lens-Lock server on port 8080. Start the Spring Boot app, then drop your image again.
-                </div>
+                <p role="alert" className="bg-alarm px-5 py-2.5 text-center font-semibold text-page">
+                    Lens-Lock&apos;s backend is not running. Start it, then add your photo again.
+                </p>
             )}
 
             {rejected && (
-                <div role="alert" className="flex items-center justify-center gap-3 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-sm text-amber-200">
+                <div role="alert" className="flex items-center justify-center gap-3 bg-caution px-5 py-2 font-semibold text-page">
                     <span className="min-w-0 break-words">{rejected}</span>
-                    <button aria-label="Dismiss" onClick={() => setRejected(null)} className="rounded p-1 hover:bg-amber-500/20"><X size={14} /></button>
+                    <button aria-label="Dismiss" onClick={() => setRejected(null)} className="p-1"><X size={16} /></button>
                 </div>
             )}
 
             {items.length === 0 ? (
-                <Landing open={open} />
+                <Landing open={open} openExample={openExample} />
             ) : (
-                <main className="mx-auto grid max-w-7xl gap-5 px-5 py-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+                <main className="mx-auto grid max-w-7xl gap-8 px-5 pb-16 pt-3 sm:px-8 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-10">
                     <aside className="space-y-3 lg:sticky lg:top-6 lg:self-start">
-                        <button onClick={open} className="btn-ghost w-full border-dashed py-3">
-                            <ImagePlus size={16} /> Add images
-                        </button>
-                        <ul className="max-h-[60vh] space-y-1.5 overflow-y-auto pr-1">
+                        <button onClick={open} className="btn-ghost w-full">Add photos</button>
+                        <ul className="max-h-[60vh] space-y-1 overflow-y-auto">
                             {items.map((it) => (
-                                <li key={it.id}>
-                                    <div
-                                        role="button" tabIndex={0}
-                                        onClick={() => setActiveId(it.id)}
-                                        onKeyDown={(e) => e.key === 'Enter' && setActiveId(it.id)}
-                                        className={`group flex cursor-pointer items-center gap-3 rounded-lg border p-2 transition-colors ${it.id === activeId ? 'border-emerald-400/50 bg-ink-800' : 'border-transparent hover:bg-ink-850'}`}
-                                    >
+                                <li key={it.id} className={`group flex items-center ${it.id === activeId ? 'bg-paper' : 'hover:bg-paper/50'}`}>
+                                    <button onClick={() => setActiveId(it.id)} aria-current={it.id === activeId}
+                                        className="flex min-w-0 flex-1 items-center gap-3 p-2 text-left">
                                         <Thumb key={displayUrl(it)} src={displayUrl(it)} />
-                                        <div className="min-w-0 flex-1">
-                                            <p className="truncate text-sm text-zinc-100">{it.file.name}</p>
-                                            <div className="mt-0.5 flex items-center gap-2 text-xs text-zinc-500">
-                                                {it.status === 'analyzing' && <Spinner label="Analysing" />}
-                                                {it.status === 'error' && <span className="text-rose-300">Failed</span>}
-                                                {it.status === 'done' && (
-                                                    <>
-                                                        <Badge level={it.report.riskLevel}>{it.report.riskScore}</Badge>
-                                                        <span>{formatSize(it.file.size)}</span>
-                                                    </>
-                                                )}
-                                            </div>
-                                        </div>
-                                        <button
-                                            aria-label={`Remove ${it.file.name}`}
-                                            onClick={(e) => { e.stopPropagation(); remove(it.id); }}
-                                            className="rounded p-1 text-zinc-600 opacity-0 hover:bg-ink-700 hover:text-zinc-200 focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
-                                        >
-                                            <X size={14} />
-                                        </button>
-                                    </div>
+                                        <span className="min-w-0 flex-1">
+                                            <span className={`block truncate text-[15px] ${it.id === activeId ? 'font-bold' : ''}`}>{it.file.name}</span>
+                                            {it.status === 'analyzing' && <span className="text-sm text-mute">Reading…</span>}
+                                            {it.status === 'error' && <span className="text-sm font-semibold text-alarm">Could not read</span>}
+                                            {it.status === 'done' && (
+                                                <Badge level={it.report.riskLevel}>
+                                                    {it.report.riskLevel === 'CLEAN' ? 'Clean' : `${SEVERITY[it.report.riskLevel].name} risk`}
+                                                </Badge>
+                                            )}
+                                        </span>
+                                    </button>
+                                    <button aria-label={`Remove ${it.file.name}`} onClick={() => remove(it.id)}
+                                        className="p-2 text-mute opacity-0 hover:text-ink focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+                                        <X size={16} />
+                                    </button>
                                 </li>
                             ))}
                         </ul>
                         {items.filter((it) => it.status === 'done').length > 1 && (
-                            <button onClick={cleanAll} disabled={!!bulk} className="btn-primary w-full">
-                                <ShieldCheck size={16} /> {bulk || 'Clean & download all'}
-                            </button>
+                            <button onClick={cleanAll} disabled={!!bulk} className="btn-ghost w-full">{bulk || 'Clean and download all'}</button>
                         )}
                         {items.length > 1 && (
-                            <button onClick={() => { items.forEach(release); setItems([]); setActiveId(null); }}
-                                className="btn w-full text-zinc-500 hover:text-zinc-200">
-                                <Trash2 size={14} /> Clear list
+                            <button onClick={() => { items.forEach(release); setItems([]); setActiveId(null); }} className="link px-2 text-[15px]">
+                                Remove all
                             </button>
                         )}
                     </aside>
 
                     <section className="min-w-0">
-                        {active?.status === 'analyzing' && <Analysing item={active} />}
+                        {active?.status === 'analyzing' && <p className="text-xl"><Spinner label={`Reading ${active.file.name}`} /></p>}
                         {active?.status === 'error' && (
-                            <div className="panel p-10 text-center">
-                                <p className="text-base font-medium text-white">This file could not be analysed</p>
-                                <p className="mt-2 text-sm text-rose-200">{active.error}</p>
+                            <div className="bg-paper p-7">
+                                <p className="text-xl font-bold">This file could not be read</p>
+                                <p className="mt-2 text-soft">{active.error}</p>
                             </div>
                         )}
                         {active?.status === 'done' && <Report key={active.id} item={active} patch={patch} />}
@@ -223,8 +198,11 @@ export default function App() {
 /** Stays an empty square while a HEIC or RAW file is being converted. */
 function Thumb({ src }) {
     const [ok, setOk] = useState(true);
-    return ok ? <img src={src} alt="" onError={() => setOk(false)} className="h-11 w-11 shrink-0 rounded-md bg-ink-800 object-cover" />
-        : <span className="h-11 w-11 shrink-0 rounded-md bg-ink-800" />;
+    return (
+        <span className="block h-12 w-12 shrink-0 bg-white p-[3px]">
+            {ok ? <img src={src} alt="" onError={() => setOk(false)} className="h-full w-full object-cover" /> : <span className="block h-full w-full bg-tray" />}
+        </span>
+    );
 }
 
 function release(item) {
@@ -232,83 +210,49 @@ function release(item) {
     if (item.view?.url) URL.revokeObjectURL(item.view.url);
 }
 
-function EngineChip({ on, label, hint }) {
+/** The first screen shows what the app does on a real photo, which can be opened as an example. */
+function Landing({ open, openExample }) {
     return (
-        <span title={hint} className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 sm:inline-flex ${on ? 'border-emerald-400/30 text-emerald-300' : 'border-ink-700 text-zinc-500'}`}>
-            <span className={`h-1.5 w-1.5 rounded-full ${on ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
-            {label}
-        </span>
-    );
-}
-
-function Analysing({ item }) {
-    return (
-        <div className="panel flex flex-col items-center gap-5 p-12">
-            <div className="relative h-48 w-72 overflow-hidden rounded-lg bg-ink-800">
-                <img src={item.url} alt="" className="h-full w-full object-cover opacity-60" />
-                <div className="absolute inset-x-0 top-0 h-1/4 animate-scan bg-gradient-to-b from-transparent via-emerald-400/30 to-transparent" />
-            </div>
-            <Spinner label="Reading metadata, scanning for hidden data, fingerprinting the source…" />
-        </div>
-    );
-}
-
-const FEATURES = [
-    { icon: MapPin, title: 'Everything the file says', text: 'GPS, device, serial numbers, owner names, edit history and every maker-note tag, grouped and searchable.' },
-    { icon: FileSearch, title: 'What survives stripping', text: 'When metadata is gone, filename patterns, compression fingerprints and platform tags still show where a file has been.' },
-    { icon: EyeOff, title: 'What viewers never show', text: 'Embedded previews of the uncropped original, motion-photo videos, AI prompts and data appended after the image.' },
-    { icon: ShieldCheck, title: 'Lossless cleaning', text: 'Metadata is cut out at the container level. Pixels are copied byte-for-byte, then the result is re-scanned to prove it.' },
-];
-
-function Landing({ open }) {
-    return (
-        <main className="mx-auto max-w-5xl px-5 pb-16 pt-14">
-            <div className="mx-auto max-w-2xl text-center">
-                <h2 className="text-4xl font-semibold tracking-tight text-white sm:text-5xl">
-                    See what your photos <span className="text-emerald-400">give away</span>
+        <main className="mx-auto grid max-w-7xl items-center gap-12 px-5 pb-16 pt-6 sm:px-8 lg:min-h-[78vh] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:gap-20">
+            <div>
+                <h2 className="text-balance text-[42px] font-bold leading-[1.05] tracking-[-0.02em] sm:text-6xl">
+                    Check a photo before you share it
                 </h2>
-                <p className="mt-4 text-base text-zinc-400">
-                    A photo carries more than pixels. Lens-Lock reads everything inside the file, infers what it can when
-                    the metadata has been removed, and hands back a clean copy.
+                <p className="mt-5 max-w-[42ch] text-lg leading-relaxed text-soft">
+                    Photos can carry the place, time and camera they came from. See what yours holds, and save a copy without it.
+                </p>
+                {phone && (
+                    <p className="mt-5 max-w-[46ch] border-l-4 border-caution pl-4 leading-relaxed">
+                        {phone === 'android' ? (
+                            <>
+                                <strong>To include the location, choose the photo with Files.</strong> Open Internal storage › DCIM › Camera.
+                                Android removes the location from photos picked in Photos or Gallery.
+                            </>
+                        ) : 'To include the location, tap Options in the photo picker and make sure Location is on.'}
+                    </p>
+                )}
+                <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
+                    <button onClick={open} className="btn-primary px-7 py-3.5 text-lg">Choose photos</button>
+                    <span className="hidden text-soft sm:inline">or drop them anywhere on this page</span>
+                </div>
+                <p className="mt-6 max-w-[52ch] text-sm leading-relaxed text-mute">
+                    JPEG, PNG, WebP, HEIC, TIFF or RAW, up to 100 MB each. Photos are read on this computer and are not kept.
                 </p>
             </div>
 
-            <button
-                onClick={open}
-                className="group mx-auto mt-10 flex w-full max-w-2xl flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-ink-600 bg-ink-900/60 px-6 py-14 transition-colors hover:border-emerald-400/60 hover:bg-ink-850"
-            >
-                <span className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-400/10 text-emerald-400 transition-transform group-hover:scale-105">
-                    <ImagePlus size={26} />
-                </span>
-                <span className="text-lg font-medium text-white">Drop images here or click to browse</span>
-                <span className="text-sm text-zinc-500">JPEG, PNG, WebP, HEIC, TIFF and RAW · several at once · up to 100 MB each</span>
-            </button>
-            {phone && (
-                <div className="mx-auto mt-4 flex max-w-2xl items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-left text-sm leading-relaxed text-amber-100">
-                    <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-300" />
-                    {phone === 'android' ? (
-                        <p>
-                            <span className="font-medium text-amber-50">To include the location, choose the photo with Files.</span> Open
-                            Internal storage › DCIM › Camera. Android removes the location from photos picked in Photos or Gallery.
-                        </p>
-                    ) : (
-                        <p>To include the location, tap Options in the photo picker and make sure Location is on.</p>
-                    )}
-                </div>
-            )}
-            <p className="mt-3 text-center text-xs text-zinc-600">
-                Files are processed in memory by your own local server and never stored.
-            </p>
-
-            <div className="mt-14 grid gap-4 sm:grid-cols-2">
-                {FEATURES.map(({ icon: Icon, title, text }) => (
-                    <div key={title} className="panel p-5">
-                        <Icon size={18} className="text-emerald-400" />
-                        <h3 className="mt-3 text-sm font-semibold text-white">{title}</h3>
-                        <p className="mt-1.5 text-sm leading-relaxed text-zinc-400">{text}</p>
-                    </div>
-                ))}
-            </div>
+            <figure className="print mounted p-4 sm:p-5">
+                <img src={EXAMPLE} alt="Green and red aurora above the Earth at night, seen from the space station" width="1400" height="932" className="h-auto w-full" />
+                <figcaption className="px-1 pb-1 pt-4">
+                    <p className="max-w-[54ch] leading-relaxed">
+                        This file says it was taken on <strong>4 March 2012 at 17:20</strong> with a <strong>Nikon D3S</strong>, serial
+                        number <strong>2007934</strong>, that had already taken <strong>107,118 photos</strong>.
+                    </p>
+                    <p className="mt-2 flex flex-wrap justify-between gap-x-6 gap-y-1 text-[15px]">
+                        <button onClick={openExample} className="link">Open this example</button>
+                        <span className="text-mute">Photo: NASA</span>
+                    </p>
+                </figcaption>
+            </figure>
         </main>
     );
 }
