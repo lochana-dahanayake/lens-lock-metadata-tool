@@ -1,10 +1,11 @@
+/** Three colours everywhere: red for high risk, yellow for some, green for none. */
 export const SEVERITY = {
-    CRITICAL: { name: 'Critical', text: 'text-alarm', bar: 'bg-alarm' },
-    HIGH: { name: 'High', text: 'text-high', bar: 'bg-high' },
-    MEDIUM: { name: 'Medium', text: 'text-caution', bar: 'bg-caution' },
-    LOW: { name: 'Low', text: 'text-accent', bar: 'bg-accent' },
-    INFO: { name: 'Info', text: 'text-mute', bar: 'bg-mute' },
-    CLEAN: { name: 'Clean', text: 'text-clean', bar: 'bg-clean' },
+    CRITICAL: { name: 'Critical', text: 'text-alarm', dot: 'bg-[#ef4f47]' },
+    HIGH: { name: 'High', text: 'text-alarm', dot: 'bg-[#ef4f47]' },
+    MEDIUM: { name: 'Medium', text: 'text-caution', dot: 'bg-[#f2c230]' },
+    LOW: { name: 'Low', text: 'text-caution', dot: 'bg-[#f2c230]' },
+    INFO: { name: 'Info', text: 'text-mute', dot: 'bg-mute' },
+    CLEAN: { name: 'Clean', text: 'text-clean', dot: 'bg-[#46b96c]' },
 };
 
 export const formatSize = (bytes) => {

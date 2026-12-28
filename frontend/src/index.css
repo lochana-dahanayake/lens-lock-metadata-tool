@@ -6,6 +6,7 @@
   /* The dark pages of a photo album. */
   :root {
     color-scheme: dark;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
     --page: 41 55 66;
     --paper: 54 70 82;
     --tray: 35 47 57;
@@ -36,7 +37,15 @@
 @layer components {
   .label { @apply text-sm text-mute; }
   .link { @apply text-accent underline decoration-accent/50 underline-offset-4 hover:decoration-accent; }
-  .btn { @apply inline-flex items-center justify-center gap-2 rounded-[4px] px-4 py-2.5 text-[15px] font-semibold disabled:cursor-not-allowed disabled:opacity-60; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-[4px] px-4 py-2.5 text-[15px] font-semibold disabled:cursor-not-allowed disabled:opacity-60; transition: transform 160ms var(--ease-out); }
+  .btn:active:not(:disabled), .btn-primary:active:not(:disabled), .btn-ghost:active:not(:disabled), .btn-icon:active { transform: scale(0.97); }
+  .btn-icon { @apply flex h-10 w-10 shrink-0 items-center justify-center rounded-[4px] text-mute hover:bg-line/50 hover:text-ink; transition: transform 160ms var(--ease-out); }
+  .toast {
+    @apply fixed inset-x-0 bottom-6 z-[1500] mx-auto flex w-fit max-w-[calc(100vw-2.5rem)] items-center gap-4 rounded-[4px] bg-ink py-2.5 pl-5 pr-3 text-page;
+    box-shadow: 0 6px 20px rgba(12, 20, 27, 0.45);
+    transition: opacity 250ms var(--ease-out), transform 250ms var(--ease-out);
+  }
+  @starting-style { .toast { opacity: 0; transform: translateY(100%); } }
   .btn-primary { @apply btn bg-ink text-page hover:bg-white; }
   .btn-ghost { @apply btn border border-mute/60 text-ink hover:border-ink; }
 
@@ -63,5 +72,9 @@
 .leaflet-control-attribution { color: #15202b; }
 
 @media (prefers-reduced-motion: reduce) {
-  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  /* Fades stay, movement goes. */
+  .btn, .btn-primary, .btn-ghost, .btn-icon { transition: none; }
+  .btn:active, .btn-primary:active, .btn-ghost:active, .btn-icon:active { transform: none !important; }
+  .toast { transition: opacity 250ms ease; }
+  @starting-style { .toast { transform: none; } }
 }

@@ -3,7 +3,7 @@ import { ChevronRight } from 'lucide-react';
 import { analyze, describeError, download, errorLevels, reverseGeocode, sanitize, weatherAt } from '../api';
 import { cleanSource, needsConversion, phone } from '../viewable';
 import MapDisplay from './MapDisplay';
-import { Badge, Empty, ErrorNote, Field, Panel, RiskScale, Spinner } from './ui';
+import { Badge, Empty, ErrorNote, Field, Panel, RiskDot, Spinner } from './ui';
 import { formatSize } from './theme';
 
 // ---- Location ---------------------------------------------------------------------------------
@@ -361,13 +361,11 @@ export function CleanPanel({ report, item, patch }) {
                     <div className="space-y-5">
                         <div className="grid gap-6 sm:grid-cols-2">
                             <div>
-                                <p className="mb-1 font-semibold">Before</p>
-                                <RiskScale score={report.riskScore} level={report.riskLevel} />
+                                <p className="flex items-center gap-2.5 font-semibold"><RiskDot level={report.riskLevel} /> Before</p>
                                 <p className="label mt-2">{report.tagCount} tags</p>
                             </div>
                             <div>
-                                <p className="mb-1 font-semibold">After</p>
-                                <RiskScale score={state.after.riskScore} level={state.after.riskLevel} />
+                                <p className="flex items-center gap-2.5 font-semibold"><RiskDot level={state.after.riskLevel} /> After</p>
                                 <p className="label mt-2">{state.after.tagCount} tags</p>
                             </div>
                         </div>
