@@ -20,6 +20,7 @@ import com.lenslock.model.AnalysisReport.Origin;
 import com.lenslock.model.AnalysisReport.Tag;
 import com.lenslock.model.AnalysisReport.Thumbnail;
 import com.lenslock.model.AnalysisReport.TimelineEvent;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import javax.imageio.ImageIO;
@@ -63,17 +64,19 @@ public class AnalysisService {
     private final ExifToolService exifTool;
     private final HiddenDataScanner hiddenScanner;
     private final OriginAnalyzer originAnalyzer;
+    private final int maxUploadMb;
 
     public AnalysisService(MetadataService metadataService, ExifToolService exifTool, HiddenDataScanner hiddenScanner,
-                           OriginAnalyzer originAnalyzer) {
+                           OriginAnalyzer originAnalyzer, @Value("${lenslock.max-upload-mb}") int maxUploadMb) {
         this.metadataService = metadataService;
         this.exifTool = exifTool;
         this.hiddenScanner = hiddenScanner;
         this.originAnalyzer = originAnalyzer;
+        this.maxUploadMb = maxUploadMb;
     }
 
     public Engines engines() {
-        return new Engines(exifTool.available(), exifTool.version());
+        return new Engines(exifTool.available(), exifTool.version(), maxUploadMb);
     }
 
     public AnalysisReport analyze(String filename, byte[] bytes) {

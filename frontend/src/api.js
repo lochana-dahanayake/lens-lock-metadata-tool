@@ -20,7 +20,8 @@ export async function describeError(err) {
         }
     }
     if (data?.error) return data.error;
-    if (!err?.response) return 'Cannot reach the Lens-Lock server. Start the Spring Boot app on port 8080 and try again.';
+    if (err?.response?.status === 413) return 'This photo is larger than the server accepts.';
+    if (!err?.response) return 'Cannot reach the Lens-Lock server. Check that it is running, then try again.';
     return `The server returned an error (${err.response.status}).`;
 }
 

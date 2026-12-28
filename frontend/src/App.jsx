@@ -12,7 +12,6 @@ const ACCEPT = { 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif',
 // Chrome on Android opens the photo picker, which blanks the GPS position, when a page asks for images only. Asking for
 // a general type as well makes it open the file chooser, which hands over the original file.
 if (phone === 'android') ACCEPT['application/octet-stream'] = [];
-const MAX_SIZE = 100 * 1024 * 1024;
 const PARALLEL = 3;
 const EXAMPLE = '/example-aurora.jpg';
 
@@ -24,6 +23,7 @@ export default function App() {
     const [bulk, setBulk] = useState(null);
     const [rejected, setRejected] = useState(null);
     const [undo, setUndo] = useState(null);
+    const maxMb = caps?.maxUploadMb ?? 100;
     const nextId = useRef(1);
     const queue = useRef([]);
     const running = useRef(0);
@@ -81,8 +81,8 @@ export default function App() {
     const onDropRejected = useCallback((list) => {
         const big = list.filter((r) => r.errors.some((e) => e.code === 'file-too-large'));
         const names = list.slice(0, 3).map((r) => r.file.name).join(', ') + (list.length > 3 ? ` and ${list.length - 3} more` : '');
-        setRejected(`Skipped ${names}: ${big.length === list.length ? 'larger than 100 MB' : 'not a supported image'}.`);
-    }, []);
+        setRejected(`Skipped ${names}: ${big.length === list.length ? `larger than ${maxMb} MB` : 'not a supported image'}.`);
+    }, [maxMb]);
 
     // Removed photos stay in the list, hidden, until the undo message goes away. An unfinished analysis can then still arrive.
     const purge = useCallback((ids) => {
@@ -131,7 +131,7 @@ export default function App() {
         setTimeout(() => setBulk(null), 4000);
     };
 
-    const { getRootProps, getInputProps, isDragActive, open } = useDropzone({ onDrop, onDropRejected, accept: ACCEPT, maxSize: MAX_SIZE, noClick: true, noKeyboard: true });
+    const { getRootProps, getInputProps, isDragActive, open } = useDropzone({ onDrop, onDropRejected, accept: ACCEPT, maxSize: maxMb * 1024 * 1024, noClick: true, noKeyboard: true });
     const active = visible.find((it) => it.id === activeId);
 
     return (
@@ -166,7 +166,7 @@ export default function App() {
             )}
 
             {visible.length === 0 ? (
-                <Landing open={open} openExample={openExample} />
+                <Landing open={open} openExample={openExample} maxMb={maxMb} />
             ) : (
                 <main className="mx-auto grid max-w-7xl gap-8 px-5 pb-16 pt-3 sm:px-8 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-10">
                     <aside className="space-y-3 lg:sticky lg:top-6 lg:self-start">
@@ -257,7 +257,7 @@ function release(item) {
 }
 
 /** The first screen shows what the app does on a real photo, which can be opened as an example. */
-function Landing({ open, openExample }) {
+function Landing({ open, openExample, maxMb }) {
     return (
         <main className="mx-auto grid max-w-7xl items-center gap-12 px-5 pb-16 pt-6 sm:px-8 lg:min-h-[78vh] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:gap-20">
             <div>
@@ -282,7 +282,7 @@ function Landing({ open, openExample }) {
                     <span className="hidden text-soft sm:inline">or drop them anywhere on this page</span>
                 </div>
                 <p className="mt-6 max-w-[52ch] text-sm leading-relaxed text-mute">
-                    JPEG, PNG, WebP, HEIC, TIFF or RAW, up to 100 MB each. Photos are read on this computer and are not kept.
+                    JPEG, PNG, WebP, HEIC, TIFF or RAW, up to {maxMb} MB each.
                 </p>
             </div>
 
