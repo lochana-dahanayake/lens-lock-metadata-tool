@@ -1,10 +1,11 @@
 import { useState } from 'react';
+import { X } from 'lucide-react';
 import { displayUrl, phone } from '../viewable';
-import { Badge, Field, Panel, RiskScale, Spinner } from './ui';
+import { Badge, Field, Panel, RiskDot, Spinner } from './ui';
 import { formatDate, formatSize } from './theme';
 import { CleanPanel, ForensicsPanel, HiddenPanel, LocationPanel, MetadataPanel } from './Panels';
 
-export default function Report({ item, patch }) {
+export default function Report({ item, patch, onRemove }) {
     const { report, file } = item;
     const url = displayUrl(item);
     const [unshowable, setUnshowable] = useState(null);
@@ -37,7 +38,13 @@ export default function Report({ item, patch }) {
                 </figure>
 
                 <div className="min-w-0">
-                    <h2 className="truncate text-soft" title={file.name}>{file.name}</h2>
+                    <div className="flex items-center justify-between gap-4">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                            <RiskDot level={report.riskLevel} />
+                            <h2 className="min-w-0 truncate text-soft" title={file.name}>{file.name}</h2>
+                        </div>
+                        <button onClick={onRemove} className="btn -my-2 -mr-3 shrink-0 px-3 py-2 text-soft hover:text-ink"><X size={18} /> Remove</button>
+                    </div>
                     <p className="mt-1 max-w-2xl text-balance text-2xl font-bold leading-snug sm:text-[28px]">{report.summary}</p>
                     <dl className="mt-6 space-y-3">
                         <Fact label="Taken at" danger value={location && `${location.latitude.toFixed(5)}, ${location.longitude.toFixed(5)}`}
@@ -47,10 +54,7 @@ export default function Report({ item, patch }) {
                             note={!capture.takenAt && origin.filenameDate ? 'From the file name' : null} />
                         <Fact label="Taken with" value={deviceName(report.device)} />
                     </dl>
-                    <div className="mt-6 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
-                        <div className="w-60"><RiskScale score={report.riskScore} level={report.riskLevel} /></div>
-                        {report.riskScore > 0 && <button onClick={() => setTab('clean')} className="btn-primary">Make a clean copy</button>}
-                    </div>
+                    {report.riskScore > 0 && <button onClick={() => setTab('clean')} className="btn-primary mt-7">Make a clean copy</button>}
                 </div>
             </div>
 

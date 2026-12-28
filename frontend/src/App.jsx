@@ -23,9 +23,12 @@ export default function App() {
     const [serverDown, setServerDown] = useState(false);
     const [bulk, setBulk] = useState(null);
     const [rejected, setRejected] = useState(null);
+    const [undo, setUndo] = useState(null);
     const nextId = useRef(1);
     const queue = useRef([]);
     const running = useRef(0);
+    const dropped = useRef(new Set());
+    const visible = items.filter((it) => !it.removed);
 
     useEffect(() => {
         getCapabilities().then(setCaps).catch(() => setServerDown(true));
@@ -42,8 +45,9 @@ export default function App() {
             id: nextId.current++, file, url: URL.createObjectURL(file), status: 'analyzing',
         }));
         setItems((list) => [...list, ...added]);
-        setActiveId((current) => current ?? added[0].id);
+        setActiveId(added[0].id);
         const process = async (item) => {
+            if (dropped.current.has(item.id)) return;
             try {
                 const report = await analyze(item.file);
                 setServerDown(false);
@@ -51,6 +55,7 @@ export default function App() {
                 patch(item.id, { status: 'done', report, ...(convert && { view: { status: 'loading' } }) });
                 if (convert) {
                     const blob = await toJpeg(item.file, report.file.format);
+                    if (dropped.current.has(item.id)) return;
                     patch(item.id, { view: blob ? { status: 'done', blob, url: URL.createObjectURL(blob) } : { status: 'none' } });
                 }
             } catch (err) {
@@ -79,18 +84,39 @@ export default function App() {
         setRejected(`Skipped ${names}: ${big.length === list.length ? 'larger than 100 MB' : 'not a supported image'}.`);
     }, []);
 
-    const remove = (id) => {
-        setItems((list) => {
-            const gone = list.find((it) => it.id === id);
-            if (gone) release(gone);
-            const rest = list.filter((it) => it.id !== id);
-            if (id === activeId) setActiveId(rest[0]?.id ?? null);
-            return rest;
-        });
+    // Removed photos stay in the list, hidden, until the undo message goes away. An unfinished analysis can then still arrive.
+    const purge = useCallback((ids) => {
+        ids.forEach((id) => dropped.current.add(id));
+        setItems((list) => list.filter((it) => {
+            if (ids.includes(it.id)) release(it);
+            return !ids.includes(it.id);
+        }));
+    }, []);
+
+    const remove = (ids) => {
+        if (undo) purge(undo.ids);
+        const rest = visible.filter((it) => !ids.includes(it.id));
+        if (ids.includes(activeId)) {
+            const at = visible.findIndex((it) => it.id === activeId);
+            setActiveId(rest[Math.min(at, rest.length - 1)]?.id ?? null);
+        }
+        setItems((list) => list.map((it) => (ids.includes(it.id) ? { ...it, removed: true } : it)));
+        setUndo({ ids, activeId, text: ids.length === 1 ? `${visible.find((it) => it.id === ids[0]).file.name} removed` : `${ids.length} photos removed` });
     };
 
+    const undoRemove = () => {
+        setItems((list) => list.map((it) => (undo.ids.includes(it.id) ? { ...it, removed: false } : it)));
+        setActiveId(undo.activeId);
+        setUndo(null);
+    };
+
+    const finishRemove = useCallback((ids) => {
+        purge(ids);
+        setUndo(null);
+    }, [purge]);
+
     const cleanAll = async () => {
-        const ready = items.filter((it) => it.status === 'done');
+        const ready = visible.filter((it) => it.status === 'done');
         let failed = 0;
         for (let i = 0; i < ready.length; i++) {
             setBulk(`Cleaning ${i + 1} of ${ready.length}…`);
@@ -106,7 +132,7 @@ export default function App() {
     };
 
     const { getRootProps, getInputProps, isDragActive, open } = useDropzone({ onDrop, onDropRejected, accept: ACCEPT, maxSize: MAX_SIZE, noClick: true, noKeyboard: true });
-    const active = items.find((it) => it.id === activeId);
+    const active = visible.find((it) => it.id === activeId);
 
     return (
         <div {...getRootProps()} className="min-h-screen">
@@ -139,15 +165,15 @@ export default function App() {
                 </div>
             )}
 
-            {items.length === 0 ? (
+            {visible.length === 0 ? (
                 <Landing open={open} openExample={openExample} />
             ) : (
                 <main className="mx-auto grid max-w-7xl gap-8 px-5 pb-16 pt-3 sm:px-8 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-10">
                     <aside className="space-y-3 lg:sticky lg:top-6 lg:self-start">
                         <button onClick={open} className="btn-ghost w-full">Add photos</button>
                         <ul className="max-h-[60vh] space-y-1 overflow-y-auto">
-                            {items.map((it) => (
-                                <li key={it.id} className={`group flex items-center ${it.id === activeId ? 'bg-paper' : 'hover:bg-paper/50'}`}>
+                            {visible.map((it) => (
+                                <li key={it.id} className={`flex items-center ${it.id === activeId ? 'bg-paper' : 'hover:bg-paper/50'}`}>
                                     <button onClick={() => setActiveId(it.id)} aria-current={it.id === activeId}
                                         className="flex min-w-0 flex-1 items-center gap-3 p-2 text-left">
                                         <Thumb key={displayUrl(it)} src={displayUrl(it)} />
@@ -162,18 +188,17 @@ export default function App() {
                                             )}
                                         </span>
                                     </button>
-                                    <button aria-label={`Remove ${it.file.name}`} onClick={() => remove(it.id)}
-                                        className="p-2 text-mute opacity-0 hover:text-ink focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
-                                        <X size={16} />
+                                    <button aria-label={`Remove ${it.file.name}`} title="Remove" onClick={() => remove([it.id])} className="btn-icon mr-1">
+                                        <X size={18} />
                                     </button>
                                 </li>
                             ))}
                         </ul>
-                        {items.filter((it) => it.status === 'done').length > 1 && (
+                        {visible.filter((it) => it.status === 'done').length > 1 && (
                             <button onClick={cleanAll} disabled={!!bulk} className="btn-ghost w-full">{bulk || 'Clean and download all'}</button>
                         )}
-                        {items.length > 1 && (
-                            <button onClick={() => { items.forEach(release); setItems([]); setActiveId(null); }} className="link px-2 text-[15px]">
+                        {visible.length > 1 && (
+                            <button onClick={() => remove(visible.map((it) => it.id))} className="link px-2 text-[15px]">
                                 Remove all
                             </button>
                         )}
@@ -185,12 +210,32 @@ export default function App() {
                             <div className="bg-paper p-7">
                                 <p className="text-xl font-bold">This file could not be read</p>
                                 <p className="mt-2 text-soft">{active.error}</p>
+                                <button onClick={() => remove([active.id])} className="btn-ghost mt-5"><X size={18} /> Remove</button>
                             </div>
                         )}
-                        {active?.status === 'done' && <Report key={active.id} item={active} patch={patch} />}
+                        {active?.status === 'done' && <Report key={active.id} item={active} patch={patch} onRemove={() => remove([active.id])} />}
                     </section>
                 </main>
             )}
+
+            {undo && <UndoMessage key={undo.ids.join()} undo={undo} onUndo={undoRemove} onDone={finishRemove} />}
+        </div>
+    );
+}
+
+/** Goes away by itself, but not while someone is pointing at it or has it focused. */
+function UndoMessage({ undo, onUndo, onDone }) {
+    const [held, setHeld] = useState(false);
+    useEffect(() => {
+        if (held) return;
+        const timer = setTimeout(() => onDone(undo.ids), 6000);
+        return () => clearTimeout(timer);
+    }, [held, undo, onDone]);
+    return (
+        <div role="status" className="toast" onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)}
+            onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}>
+            <span className="min-w-0 truncate">{undo.text}</span>
+            <button onClick={onUndo} className="shrink-0 px-2 py-1 font-bold underline underline-offset-4">Undo</button>
         </div>
     );
 }
@@ -208,6 +253,7 @@ function Thumb({ src }) {
 function release(item) {
     URL.revokeObjectURL(item.url);
     if (item.view?.url) URL.revokeObjectURL(item.view.url);
+    if (item.ela?.url) URL.revokeObjectURL(item.ela.url);
 }
 
 /** The first screen shows what the app does on a real photo, which can be opened as an example. */

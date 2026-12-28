@@ -6,18 +6,11 @@ export function Badge({ level, children }) {
     return <span className={`shrink-0 text-sm font-semibold ${s.text}`}>{children ?? s.name}</span>;
 }
 
-export function RiskScale({ score, level }) {
+/** The level is also there as a tooltip and for screen readers, since colour alone is not enough for everyone. */
+export function RiskDot({ level }) {
     const s = SEVERITY[level] || SEVERITY.INFO;
-    return (
-        <div>
-            <p className={`text-[15px] font-semibold ${s.text}`}>
-                {level === 'CLEAN' ? 'Clean' : `${s.name} risk, ${score} out of 100`}
-            </p>
-            <div className="mt-1.5 h-2 w-full max-w-xs bg-line" aria-hidden="true">
-                <div className={`h-full ${s.bar}`} style={{ width: `${score}%` }} />
-            </div>
-        </div>
-    );
+    const label = level === 'CLEAN' ? 'Clean' : `${s.name} risk`;
+    return <span role="img" aria-label={label} title={label} className={`inline-block h-3.5 w-3.5 shrink-0 rounded-full ${s.dot}`} />;
 }
 
 export function Panel({ title, action, children, className = '' }) {

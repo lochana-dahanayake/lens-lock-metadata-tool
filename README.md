@@ -22,7 +22,7 @@ Image privacy forensics. Drop a photo in and Lens-Lock shows everything the file
 - JPEG comments and PNG text chunks
 - AI generation prompts (AUTOMATIC1111, ComfyUI, InvokeAI, NovelAI) and Content Credentials (C2PA)
 
-**Scores the risk** from 0 to 100 with a list of findings, each explained in plain language.
+**Rates the risk** with a green, yellow or red dot and a list of findings, each explained in plain language.
 
 **Cleans losslessly.** JPEG, PNG and WebP are rewritten at the container level: metadata segments are cut out and the compressed image data is copied byte-for-byte, so there is no re-encoding and no quality loss. You can keep the orientation flag (so portrait photos stay upright) and the colour profile. The cleaned file is then run back through the full analysis to show what is left. TIFF, GIF and BMP are re-encoded as PNG. HEIC, AVIF and RAW photos are saved as a high-quality JPEG without metadata.
 
