@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDropzone } from 'react-dropzone';
-import { Aperture, EyeOff, FileSearch, ImagePlus, MapPin, ShieldCheck, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Aperture, EyeOff, FileSearch, ImagePlus, MapPin, ShieldCheck, Trash2, X } from 'lucide-react';
 import { analyze, describeError, download, getCapabilities, sanitize } from './api';
+import { cleanSource, displayUrl, needsConversion, phone, toJpeg } from './viewable';
 import Report from './components/Report';
 import { Badge, Spinner } from './components/ui';
 import { formatSize } from './components/theme';
 
-const ACCEPT = { 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.avif', '.tif', '.tiff', '.gif', '.bmp', '.dng', '.cr2', '.nef', '.arw'] };
+const ACCEPT = { 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.avif', '.tif', '.tiff', '.gif', '.bmp', '.jxl', '.jp2', '.psd',
+    '.dng', '.cr2', '.cr3', '.crw', '.nef', '.nrw', '.arw', '.sr2', '.raf', '.rw2', '.rwl', '.orf', '.pef', '.srw', '.mrw', '.x3f', '.iiq', '.gpr'] };
+const MAX_SIZE = 100 * 1024 * 1024;
+const PARALLEL = 3;
 
 export default function App() {
     const [items, setItems] = useState([]);
@@ -14,7 +18,10 @@ export default function App() {
     const [caps, setCaps] = useState(null);
     const [serverDown, setServerDown] = useState(false);
     const [bulk, setBulk] = useState(null);
+    const [rejected, setRejected] = useState(null);
     const nextId = useRef(1);
+    const queue = useRef([]);
+    const running = useRef(0);
 
     useEffect(() => {
         getCapabilities().then(setCaps).catch(() => setServerDown(true));
@@ -24,28 +31,49 @@ export default function App() {
         setItems((list) => list.map((it) => (it.id === id ? { ...it, ...changes } : it)));
     }, []);
 
-    const onDrop = useCallback((files) => {
+    const onDrop = useCallback((files, rejections) => {
+        if (!rejections?.length) setRejected(null);
         if (!files.length) return;
         const added = files.map((file) => ({
             id: nextId.current++, file, url: URL.createObjectURL(file), status: 'analyzing',
         }));
         setItems((list) => [...list, ...added]);
         setActiveId((current) => current ?? added[0].id);
-        added.forEach(async (item) => {
+        const process = async (item) => {
             try {
                 const report = await analyze(item.file);
                 setServerDown(false);
-                patch(item.id, { status: 'done', report });
+                const convert = needsConversion(report.file.format);
+                patch(item.id, { status: 'done', report, ...(convert && { view: { status: 'loading' } }) });
+                if (convert) {
+                    const blob = await toJpeg(item.file, report.file.format);
+                    patch(item.id, { view: blob ? { status: 'done', blob, url: URL.createObjectURL(blob) } : { status: 'none' } });
+                }
             } catch (err) {
                 patch(item.id, { status: 'error', error: await describeError(err) });
             }
-        });
+        };
+        // A few at a time: fifty photos at once would only make each of them slower.
+        const next = () => {
+            while (running.current < PARALLEL && queue.current.length) {
+                running.current++;
+                process(queue.current.shift()).finally(() => { running.current--; next(); });
+            }
+        };
+        queue.current.push(...added);
+        next();
     }, [patch]);
+
+    const onDropRejected = useCallback((list) => {
+        const big = list.filter((r) => r.errors.some((e) => e.code === 'file-too-large'));
+        const names = list.slice(0, 3).map((r) => r.file.name).join(', ') + (list.length > 3 ? ` and ${list.length - 3} more` : '');
+        setRejected(`Skipped ${names}: ${big.length === list.length ? 'larger than 100 MB' : 'not a supported image'}.`);
+    }, []);
 
     const remove = (id) => {
         setItems((list) => {
             const gone = list.find((it) => it.id === id);
-            if (gone) URL.revokeObjectURL(gone.url);
+            if (gone) release(gone);
             const rest = list.filter((it) => it.id !== id);
             if (id === activeId) setActiveId(rest[0]?.id ?? null);
             return rest;
@@ -58,7 +86,7 @@ export default function App() {
         for (let i = 0; i < ready.length; i++) {
             setBulk(`Cleaning ${i + 1} of ${ready.length}…`);
             try {
-                const result = await sanitize(ready[i].file, { keepOrientation: true, keepColorProfile: true });
+                const result = await sanitize(cleanSource(ready[i]), { keepOrientation: true, keepColorProfile: true });
                 download(result.blob, result.name);
             } catch {
                 failed++;
@@ -68,7 +96,7 @@ export default function App() {
         setTimeout(() => setBulk(null), 4000);
     };
 
-    const { getRootProps, getInputProps, isDragActive, open } = useDropzone({ onDrop, accept: ACCEPT, noClick: true, noKeyboard: true });
+    const { getRootProps, getInputProps, isDragActive, open } = useDropzone({ onDrop, onDropRejected, accept: ACCEPT, maxSize: MAX_SIZE, noClick: true, noKeyboard: true });
     const active = items.find((it) => it.id === activeId);
 
     return (
@@ -113,6 +141,13 @@ export default function App() {
                 </div>
             )}
 
+            {rejected && (
+                <div role="alert" className="flex items-center justify-center gap-3 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-sm text-amber-200">
+                    <span className="min-w-0 break-words">{rejected}</span>
+                    <button aria-label="Dismiss" onClick={() => setRejected(null)} className="rounded p-1 hover:bg-amber-500/20"><X size={14} /></button>
+                </div>
+            )}
+
             {items.length === 0 ? (
                 <Landing open={open} />
             ) : (
@@ -130,7 +165,7 @@ export default function App() {
                                         onKeyDown={(e) => e.key === 'Enter' && setActiveId(it.id)}
                                         className={`group flex cursor-pointer items-center gap-3 rounded-lg border p-2 transition-colors ${it.id === activeId ? 'border-emerald-400/50 bg-ink-800' : 'border-transparent hover:bg-ink-850'}`}
                                     >
-                                        <img src={it.url} alt="" className="h-11 w-11 shrink-0 rounded-md bg-ink-800 object-cover" />
+                                        <Thumb key={displayUrl(it)} src={displayUrl(it)} />
                                         <div className="min-w-0 flex-1">
                                             <p className="truncate text-sm text-zinc-100">{it.file.name}</p>
                                             <div className="mt-0.5 flex items-center gap-2 text-xs text-zinc-500">
@@ -147,7 +182,7 @@ export default function App() {
                                         <button
                                             aria-label={`Remove ${it.file.name}`}
                                             onClick={(e) => { e.stopPropagation(); remove(it.id); }}
-                                            className="rounded p-1 text-zinc-600 opacity-0 hover:bg-ink-700 hover:text-zinc-200 focus:opacity-100 group-hover:opacity-100"
+                                            className="rounded p-1 text-zinc-600 opacity-0 hover:bg-ink-700 hover:text-zinc-200 focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
                                         >
                                             <X size={14} />
                                         </button>
@@ -161,7 +196,7 @@ export default function App() {
                             </button>
                         )}
                         {items.length > 1 && (
-                            <button onClick={() => { items.forEach((it) => URL.revokeObjectURL(it.url)); setItems([]); setActiveId(null); }}
+                            <button onClick={() => { items.forEach(release); setItems([]); setActiveId(null); }}
                                 className="btn w-full text-zinc-500 hover:text-zinc-200">
                                 <Trash2 size={14} /> Clear list
                             </button>
@@ -182,6 +217,18 @@ export default function App() {
             )}
         </div>
     );
+}
+
+/** Stays an empty square while a HEIC or RAW file is being converted. */
+function Thumb({ src }) {
+    const [ok, setOk] = useState(true);
+    return ok ? <img src={src} alt="" onError={() => setOk(false)} className="h-11 w-11 shrink-0 rounded-md bg-ink-800 object-cover" />
+        : <span className="h-11 w-11 shrink-0 rounded-md bg-ink-800" />;
+}
+
+function release(item) {
+    URL.revokeObjectURL(item.url);
+    if (item.view?.url) URL.revokeObjectURL(item.view.url);
 }
 
 function EngineChip({ on, label, hint }) {
@@ -233,8 +280,16 @@ function Landing({ open }) {
                     <ImagePlus size={26} />
                 </span>
                 <span className="text-lg font-medium text-white">Drop images here or click to browse</span>
-                <span className="text-sm text-zinc-500">JPEG, PNG, WebP, HEIC, TIFF and RAW · several at once · up to 50 MB each</span>
+                <span className="text-sm text-zinc-500">JPEG, PNG, WebP, HEIC, TIFF and RAW · several at once · up to 100 MB each</span>
             </button>
+            {phone && (
+                <p className="mx-auto mt-4 flex max-w-2xl items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-left text-sm leading-relaxed text-amber-100">
+                    <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-300" />
+                    {phone === 'android'
+                        ? 'Android usually removes the GPS location when you pick a photo for a website. For the full picture, copy the photo to a computer and check it there.'
+                        : 'iPhone can remove the location when you pick a photo. In the photo picker, tap Options and turn on Location first.'}
+                </p>
+            )}
             <p className="mt-3 text-center text-xs text-zinc-600">
                 Files are processed in memory by your own local server and never stored.
             </p>

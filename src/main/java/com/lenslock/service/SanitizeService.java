@@ -29,21 +29,23 @@ public class SanitizeService {
     private static final Set<String> WEBP_KEEP = Set.of("VP8X", "VP8 ", "VP8L", "ALPH", "ANIM", "ANMF");
 
     public Result sanitize(String filename, byte[] in, Options opt) throws IOException {
-        String format = Bytes.sniff(in);
+        String format = Bytes.format(in, filename);
         String name = "clean_" + (filename == null || filename.isBlank() ? "image" : filename.replaceAll("[\\\\/:*?\"<>|]", "_"));
-        int orientation = opt.keepOrientation() ? orientation(in) : 1;
+        int orientation = opt.keepOrientation() ? PreviewService.orientation(in) : 1;
         List<String> removed = new ArrayList<>();
         return switch (format) {
             case "JPEG" -> new Result(jpeg(in, orientation, opt, removed), name, "image/jpeg", true, removed);
             case "PNG" -> new Result(png(in, orientation, opt, removed), name, "image/png", true, removed);
             case "WEBP" -> new Result(webp(in, orientation, opt, removed), name, "image/webp", true, removed);
             default -> {
-                BufferedImage img = Bytes.decode(in, 0);
+                // Decoding a RAW file here would silently return its tiny thumbnail instead of the photo.
+                BufferedImage img = Bytes.isRaw(format) ? null : Bytes.decode(in, 0);
                 if (img == null) {
                     throw new UnsupportedOperationException(format.equals("UNKNOWN")
                             ? "This file is not a supported image."
-                            : format + " files can be analysed but not cleaned yet. Convert to JPEG or PNG first.");
+                            : format + " files can be analysed but not cleaned directly. Convert to JPEG or PNG first.");
                 }
+                img = Bytes.orient(img, orientation);
                 removed.add("All metadata (pixels re-encoded as PNG)");
                 yield new Result(Bytes.encode(img, "png"), name.replaceAll("\\.[^.]+$", "") + ".png", "image/png", false, removed);
             }
@@ -225,16 +227,5 @@ public class SanitizeService {
         out.write(v >>> 8);
         out.write(v >>> 16);
         out.write(v >>> 24);
-    }
-
-    private static int orientation(byte[] in) {
-        try {
-            com.drew.metadata.Metadata md = com.drew.imaging.ImageMetadataReader.readMetadata(
-                    new java.io.ByteArrayInputStream(in), in.length);
-            Integer o = MetadataService.exifInt(md, 0x0112);
-            return o != null && o >= 1 && o <= 8 ? o : 1;
-        } catch (Exception e) {
-            return 1;
-        }
     }
 }

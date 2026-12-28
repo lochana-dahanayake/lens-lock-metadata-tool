@@ -31,6 +31,9 @@ export const analyze = (file) => http.post('/images/analyze', form(file)).then((
 export const errorLevels = (file) =>
     http.post('/images/ela', form(file), { responseType: 'blob' }).then((r) => URL.createObjectURL(r.data));
 
+export const serverPreview = (file) =>
+    http.post('/images/preview', form(file), { responseType: 'blob' }).then((r) => r.data);
+
 export const insight = (file) => http.post('/images/insight', form(file)).then((r) => r.data);
 
 export async function sanitize(file, options) {

@@ -33,7 +33,8 @@ public record AnalysisReport(
                          String lensSerialNumber, String owner, String artist, String copyright,
                          String hostComputer) {}
 
-    public record Capture(String takenAt, String timezone, String exposure, String aperture, String iso,
+    /** takenAtSource names the tag the date came from, e.g. "EXIF" or "IPTC". */
+    public record Capture(String takenAt, String takenAtSource, String timezone, String exposure, String aperture, String iso,
                           String focalLength, String focalLength35mm, String flash, Integer orientation) {}
 
     public record Signal(String label, String detail) {}

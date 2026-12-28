@@ -11,6 +11,8 @@ export default {
                 mono: ['"JetBrains Mono Variable"', 'ui-monospace', 'monospace'],
             },
             colors: {
+                // Small grey text needs more contrast on this background than the stock shades give.
+                zinc: { 500: '#8b8b95', 600: '#7c7c86' },
                 ink: { 950: '#07090a', 900: '#0d1112', 850: '#12171a', 800: '#181f22', 700: '#232c30', 600: '#33403f' },
             },
             keyframes: {

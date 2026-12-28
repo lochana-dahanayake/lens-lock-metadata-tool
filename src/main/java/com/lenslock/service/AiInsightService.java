@@ -44,19 +44,27 @@ public class AiInsightService {
     @Value("${lenslock.ai.model:claude-opus-5-5}")
     private String model;
 
+    /** Longest side current Claude models read without downscaling. Small signs need every pixel of it. */
+    private static final int MAX_SIDE = 2576;
+
+    private final PreviewService previews;
     private volatile AnthropicClient client;
 
     public boolean available() {
         return notBlank(System.getenv("ANTHROPIC_API_KEY")) || notBlank(System.getenv("ANTHROPIC_AUTH_TOKEN"));
     }
 
-    public AiInsight inspect(byte[] bytes) throws IOException {
+    public AiInsightService(PreviewService previews) {
+        this.previews = previews;
+    }
+
+    public AiInsight inspect(String filename, byte[] bytes) throws IOException {
         if (!available()) {
             throw new IllegalStateException("AI analysis is off. Set the ANTHROPIC_API_KEY environment variable and restart the server.");
         }
-        BufferedImage img = Bytes.decode(bytes, 1568);
+        BufferedImage img = previews.render(filename, bytes, MAX_SIDE);
         if (img == null) throw new UnsupportedOperationException("This format cannot be decoded for visual analysis.");
-        String base64 = Base64.getEncoder().encodeToString(Bytes.encode(Bytes.toRgb(img, 1568), "jpg"));
+        String base64 = Base64.getEncoder().encodeToString(Bytes.encodeJpeg(img, 0.92f));
 
         StructuredMessageCreateParams<AiInsight> params = MessageCreateParams.builder()
                 .model(model)
