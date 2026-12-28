@@ -57,5 +57,5 @@ public record AnalysisReport(
 
     public record MetadataGroup(String name, String source, List<Tag> tags) {}
 
-    public record Engines(boolean exiftool, String exiftoolVersion) {}
+    public record Engines(boolean exiftool, String exiftoolVersion, int maxUploadMb) {}
 }

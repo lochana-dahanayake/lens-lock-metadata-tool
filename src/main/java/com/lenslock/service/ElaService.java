@@ -19,7 +19,8 @@ public class ElaService {
     public byte[] errorLevels(byte[] bytes) throws IOException {
         BufferedImage decoded = Bytes.decode(bytes, 0);
         if (decoded == null) {
-            throw new UnsupportedOperationException("Error level analysis needs a JPEG, PNG or WebP of up to 80 megapixels.");
+            throw new UnsupportedOperationException("Error level analysis needs a JPEG, PNG or WebP of up to "
+                    + Bytes.MAX_PIXELS / 1_000_000 + " megapixels.");
         }
         BufferedImage original = Bytes.toRgb(decoded, 0);
 

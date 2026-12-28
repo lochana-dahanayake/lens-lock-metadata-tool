@@ -64,6 +64,24 @@ cd frontend && npm run lint && npm run build
 The backend tests include an accuracy check: 49 real camera files in `src/test/resources/samples` are compared with
 the values ExifTool reports for them, with and without ExifTool installed. The build fails when accuracy drops.
 
+## Hosting
+
+The `Dockerfile` builds one container with the web page, the backend and ExifTool, for any host that runs Docker.
+
+```bash
+docker build -t lens-lock .
+docker run -p 8080:8080 lens-lock     # http://localhost:8080
+```
+
+| Setting | In the container | What it does |
+| --- | --- | --- |
+| `PORT` | 8080 | Port to listen on. Most hosts set it themselves. |
+| `LENSLOCK_MAX_UPLOAD_MB` | 40 | Largest photo |
+| `LENSLOCK_MAX_PARALLEL` | 2 | Photos processed at the same time |
+| `LENSLOCK_REQUESTS_PER_MINUTE` | 120 | Requests per visitor, 0 for no limit |
+
+Give it at least 1 GB of memory. With less it still runs, but the edit check is limited to smaller photos.
+
 ## API
 
 | Method | Path | Returns |
@@ -74,7 +92,7 @@ the values ExifTool reports for them, with and without ExifTool installed. The b
 | `POST` | `/api/images/preview` | An upright JPEG of files browsers cannot show, such as RAW and TIFF |
 | `POST` | `/api/images/ela` | Error level map as PNG |
 
-All `POST` endpoints take a multipart field named `image`, up to 100 MB.
+All `POST` endpoints take a multipart field named `image`, up to 100 MB (see Hosting to change it).
 
 ## How it is built
 

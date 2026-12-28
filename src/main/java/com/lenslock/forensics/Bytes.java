@@ -25,8 +25,11 @@ import java.util.Set;
 public final class Bytes {
     private Bytes() {}
 
-    /** Decoded size limit; larger photos are still read when a smaller target size is asked for. */
-    private static final long MAX_PIXELS = 80_000_000L;
+    /**
+     * Decoded size limit; larger photos are still read when a smaller target size is asked for. Working on a photo takes
+     * about 24 bytes per pixel, so a small server gets a lower limit instead of running out of memory.
+     */
+    public static final long MAX_PIXELS = Math.min(80_000_000L, Runtime.getRuntime().maxMemory() / 24);
     /** RAW formats built on TIFF, which only the file extension tells apart. */
     private static final Set<String> TIFF_RAW = Set.of("DNG", "CR2", "NEF", "NRW", "ARW", "SR2", "SRF", "PEF", "SRW",
             "IIQ", "ERF", "3FR", "FFF", "DCR", "KDC", "MEF", "MOS", "RWL", "GPR");

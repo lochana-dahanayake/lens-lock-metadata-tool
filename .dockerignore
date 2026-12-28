@@ -1,0 +1,7 @@
+*
+!pom.xml
+!src
+!frontend
+frontend/node_modules
+frontend/dist
+src/test
