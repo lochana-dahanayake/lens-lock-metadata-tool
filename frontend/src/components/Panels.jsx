@@ -5,6 +5,7 @@ import {
     Stamp, Type,
 } from 'lucide-react';
 import { analyze, describeError, download, errorLevels, insight, reverseGeocode, sanitize, weatherAt } from '../api';
+import { cleanSource, needsConversion, workingFile } from '../viewable';
 import MapDisplay from './MapDisplay';
 import { Badge, Empty, ErrorNote, Field, Panel, RiskGauge, Spinner } from './ui';
 import { formatSize } from './theme';
@@ -16,16 +17,15 @@ export function LocationPanel({ report, item, patch }) {
     const geo = item.geo;
 
     useEffect(() => {
+        // Not cancelled on unmount: the answer is stored on the item, so it must arrive even after switching tabs.
         if (!loc || geo) return;
-        let cancelled = false;
         patch(item.id, { geo: { status: 'loading' } });
         Promise.allSettled([
             reverseGeocode(loc.latitude, loc.longitude),
             weatherAt(loc.latitude, loc.longitude, report.capture.takenAt),
         ]).then(([place, weather]) => {
-            if (!cancelled) patch(item.id, { geo: { status: 'done', place: place.value, weather: weather.value } });
+            patch(item.id, { geo: { status: 'done', place: place.value, failed: place.status === 'rejected', weather: weather.value } });
         });
-        return () => { cancelled = true; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [item.id]);
 
@@ -67,7 +67,7 @@ export function LocationPanel({ report, item, patch }) {
             <div className="space-y-5">
                 <Panel title="Resolved address" icon={MapPin}>
                     {!geo || geo.status === 'loading' ? <Spinner label="Looking up address…" /> : (
-                        <p className="text-sm leading-relaxed text-rose-200">{geo.place?.address || 'No address found for these coordinates.'}</p>
+                        <p className="text-sm leading-relaxed text-rose-200">{geo.place?.address || (geo.failed ? 'The address lookup could not be reached. The coordinates below are still exact.' : 'No address found for these coordinates.')}</p>
                     )}
                     <div className="mt-4 grid grid-cols-2 gap-4">
                         <Field label="Latitude" value={loc.latitude.toFixed(6)} danger />
@@ -285,7 +285,9 @@ export function ForensicsPanel({ report, item, patch }) {
                             Re-saves the image at a known quality and amplifies the difference. An untouched photo looks evenly
                             noisy. Regions that were pasted in, retouched or added after the last save stand out brighter.
                         </p>
-                        {ela?.status === 'loading' ? <Spinner label="Computing error levels…" /> : (
+                        {needsConversion(report.file.format) ? (
+                            <p className="text-sm text-amber-200">Not available for {report.file.format} files. It only works on the format a photo was last saved in as JPEG, PNG or WebP.</p>
+                        ) : ela?.status === 'loading' ? <Spinner label="Computing error levels…" /> : (
                             <button onClick={run} className="btn-primary"><Microscope size={16} /> Run analysis</button>
                         )}
                         <ErrorNote>{ela?.error}</ErrorNote>
@@ -324,7 +326,7 @@ export function InsightPanel({ item, patch, caps }) {
     const run = async () => {
         patch(item.id, { insight: { status: 'loading' } });
         try {
-            patch(item.id, { insight: { status: 'done', data: await insight(item.file) } });
+            patch(item.id, { insight: { status: 'done', data: await insight(workingFile(item)) } });
         } catch (err) {
             patch(item.id, { insight: { status: 'error', error: await describeError(err) } });
         }
@@ -344,7 +346,7 @@ export function InsightPanel({ item, patch, caps }) {
                 </p>
                 {caps?.ai ? (
                     <>
-                        {state?.status === 'loading' ? <Spinner label="Examining the image… this can take a little while" /> : (
+                        {item.view?.status === 'loading' ? <Spinner label="Preparing the picture…" /> : state?.status === 'loading' ? <Spinner label="Examining the image… this can take a little while" /> : (
                             <button onClick={run} className="btn-primary"><Sparkles size={16} /> Analyse visible content</button>
                         )}
                         <p className="text-xs text-zinc-600">This sends a downscaled copy of the image to the Claude API. Nothing is sent until you click.</p>
@@ -432,11 +434,12 @@ export function CleanPanel({ report, item, patch }) {
     const [keepOrientation, setKeepOrientation] = useState(true);
     const [keepColorProfile, setKeepColorProfile] = useState(true);
     const state = item.clean;
+    const converted = cleanSource(item) !== item.file;
 
     const run = async () => {
         patch(item.id, { clean: { status: 'loading' } });
         try {
-            const result = await sanitize(item.file, { keepOrientation, keepColorProfile });
+            const result = await sanitize(cleanSource(item), { keepOrientation, keepColorProfile });
             // Prove it: run the cleaned bytes back through the full analysis.
             const after = await analyze(new File([result.blob], result.name, { type: result.blob.type }));
             patch(item.id, { clean: { status: 'done', result, after } });
@@ -458,7 +461,12 @@ export function CleanPanel({ report, item, patch }) {
                     <Toggle checked={keepColorProfile} onChange={setKeepColorProfile} title="Keep colour profile"
                         hint="Keeps the ICC profile so colours stay accurate. It holds no personal data." />
                 </div>
-                <button onClick={run} disabled={state?.status === 'loading'} className="btn-primary mt-5 w-full">
+                {converted && (
+                    <p className="mt-4 text-sm leading-relaxed text-amber-200">
+                        {report.file.format} files cannot be edited in place, so the clean copy is saved as a high-quality JPEG.
+                    </p>
+                )}
+                <button onClick={run} disabled={state?.status === 'loading' || item.view?.status === 'loading'} className="btn-primary mt-5 w-full">
                     {state?.status === 'loading' ? <Spinner label="Cleaning and verifying…" /> : <><ShieldCheck size={16} /> Clean this image</>}
                 </button>
                 <div className="mt-3"><ErrorNote>{state?.error}</ErrorNote></div>
@@ -489,7 +497,7 @@ export function CleanPanel({ report, item, patch }) {
                                 {state.after.riskScore === 0 ? 'Verified clean on re-scan' : 'Cleaned — review what remains below'}
                             </p>
                             <p className="mt-1 text-emerald-200/80">
-                                {state.result.lossless ? 'Pixels untouched (lossless). ' : 'Pixels re-encoded as PNG. '}
+                                {converted ? 'Converted to JPEG. ' : state.result.lossless ? 'Pixels untouched (lossless). ' : 'Pixels re-encoded as PNG. '}
                                 {formatSize(item.file.size)} → {formatSize(state.result.blob.size)}
                                 {state.after.tagCount > 0 && ` · ${state.after.tagCount} tag kept (orientation)`}
                             </p>
@@ -502,7 +510,12 @@ export function CleanPanel({ report, item, patch }) {
                                     {state.result.removed.map((r, i) => <li key={i} className="flex gap-2"><span className="text-rose-400">−</span>{r}</li>)}
                                 </ul>
                             </div>
-                        ) : <p className="text-sm text-zinc-500">There was nothing to remove — this file was already clean.</p>}
+                        ) : (
+                            <p className="text-sm text-zinc-500">
+                                {converted ? 'The new JPEG was made from the pixels alone, so none of the original metadata was carried over.'
+                                    : 'There was nothing to remove — this file was already clean.'}
+                            </p>
+                        )}
 
                         {state.after.findings.filter((f) => f.points > 0).length > 0 && (
                             <div>

@@ -1,11 +1,13 @@
 package com.lenslock.controller;
 
 import com.anthropic.errors.AnthropicException;
+import com.lenslock.forensics.Bytes;
 import com.lenslock.model.AiInsight;
 import com.lenslock.model.AnalysisReport;
 import com.lenslock.service.AiInsightService;
 import com.lenslock.service.AnalysisService;
 import com.lenslock.service.ElaService;
+import com.lenslock.service.PreviewService;
 import com.lenslock.service.SanitizeService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
@@ -40,12 +43,15 @@ public class ImageController {
     private final SanitizeService sanitizer;
     private final ElaService ela;
     private final AiInsightService ai;
+    private final PreviewService previews;
 
-    public ImageController(AnalysisService analysis, SanitizeService sanitizer, ElaService ela, AiInsightService ai) {
+    public ImageController(AnalysisService analysis, SanitizeService sanitizer, ElaService ela, AiInsightService ai,
+                           PreviewService previews) {
         this.analysis = analysis;
         this.sanitizer = sanitizer;
         this.ela = ela;
         this.ai = ai;
+        this.previews = previews;
     }
 
     /** Which optional engines are active on this server. */
@@ -84,7 +90,17 @@ public class ImageController {
     /** What the visible content reveals. Sends the image to the Claude API; only runs on request. */
     @PostMapping("/images/insight")
     public AiInsight insight(@RequestParam("image") MultipartFile file) throws IOException {
-        return ai.inspect(file.getBytes());
+        return ai.inspect(file.getOriginalFilename(), file.getBytes());
+    }
+
+    /** An upright JPEG of files browsers cannot show, such as RAW and TIFF. */
+    @PostMapping(value = "/images/preview", produces = MediaType.IMAGE_JPEG_VALUE)
+    public byte[] preview(@RequestParam("image") MultipartFile file) throws IOException {
+        // Full size, because this JPEG is also what a clean copy of a RAW file is made from.
+        BufferedImage img = previews.render(file.getOriginalFilename(), file.getBytes(), 0);
+        if (img == null) img = previews.render(file.getOriginalFilename(), file.getBytes(), 4096);
+        if (img == null) throw new UnsupportedOperationException("This file holds no picture that can be shown.");
+        return Bytes.encodeJpeg(img, 0.92f);
     }
 
     @ExceptionHandler({IllegalArgumentException.class, UnsupportedOperationException.class})
@@ -99,7 +115,7 @@ public class ImageController {
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     ResponseEntity<Map<String, String>> tooLarge(MaxUploadSizeExceededException e) {
-        return error(HttpStatus.CONTENT_TOO_LARGE, "That file is larger than the 50 MB upload limit.");
+        return error(HttpStatus.CONTENT_TOO_LARGE, "That file is larger than the 100 MB upload limit.");
     }
 
     @ExceptionHandler(AnthropicException.class)

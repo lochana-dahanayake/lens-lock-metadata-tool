@@ -3,14 +3,8 @@ package com.lenslock.service;
 import com.lenslock.forensics.Bytes;
 import org.springframework.stereotype.Service;
 
-import javax.imageio.IIOImage;
-import javax.imageio.ImageIO;
-import javax.imageio.ImageWriteParam;
-import javax.imageio.ImageWriter;
-import javax.imageio.stream.MemoryCacheImageOutputStream;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 
 /**
@@ -24,21 +18,12 @@ public class ElaService {
 
     public byte[] errorLevels(byte[] bytes) throws IOException {
         BufferedImage decoded = Bytes.decode(bytes, 0);
-        if (decoded == null) throw new UnsupportedOperationException("This format cannot be decoded for error level analysis.");
+        if (decoded == null) {
+            throw new UnsupportedOperationException("Error level analysis needs a JPEG, PNG or WebP of up to 80 megapixels.");
+        }
         BufferedImage original = Bytes.toRgb(decoded, 0);
 
-        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        ImageWriter writer = ImageIO.getImageWritersByFormatName("jpg").next();
-        try (MemoryCacheImageOutputStream out = new MemoryCacheImageOutputStream(buffer)) {
-            ImageWriteParam param = writer.getDefaultWriteParam();
-            param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
-            param.setCompressionQuality(QUALITY);
-            writer.setOutput(out);
-            writer.write(null, new IIOImage(original, null, null), param);
-        } finally {
-            writer.dispose();
-        }
-        BufferedImage resaved = Bytes.toRgb(Bytes.decode(buffer.toByteArray(), 0), 0);
+        BufferedImage resaved = Bytes.toRgb(Bytes.decode(Bytes.encodeJpeg(original, QUALITY), 0), 0);
 
         int[] a = ((DataBufferInt) original.getRaster().getDataBuffer()).getData();
         int[] b = ((DataBufferInt) resaved.getRaster().getDataBuffer()).getData();
@@ -60,6 +45,7 @@ public class ElaService {
             int bl = (int) Math.min(255, (diff[i] & 0xFF) * gain);
             o[i] = (r << 16) | (g << 8) | bl;
         }
-        return Bytes.encode(Bytes.toRgb(out, 1800), "png");
+        // Browsers show the photo upright, so the map laid over it has to be upright too.
+        return Bytes.encode(Bytes.orient(Bytes.toRgb(out, 1800), PreviewService.orientation(bytes)), "png");
     }
 }

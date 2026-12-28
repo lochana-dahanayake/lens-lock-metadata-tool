@@ -24,7 +24,9 @@ Image privacy forensics. Drop a photo in and Lens-Lock shows everything the file
 
 **Scores the risk** from 0 to 100 with a list of findings, each explained in plain language.
 
-**Cleans losslessly.** JPEG, PNG and WebP are rewritten at the container level: metadata segments are cut out and the compressed image data is copied byte-for-byte, so there is no re-encoding and no quality loss. You can keep the orientation flag (so portrait photos stay upright) and the colour profile. The cleaned file is then run back through the full analysis to show what is left. Other formats that Java can decode are re-encoded as PNG; HEIC can be analysed but not cleaned.
+**Cleans losslessly.** JPEG, PNG and WebP are rewritten at the container level: metadata segments are cut out and the compressed image data is copied byte-for-byte, so there is no re-encoding and no quality loss. You can keep the orientation flag (so portrait photos stay upright) and the colour profile. The cleaned file is then run back through the full analysis to show what is left. TIFF, GIF and BMP are re-encoded as PNG. HEIC, AVIF and RAW photos are saved as a high-quality JPEG without metadata.
+
+**Reads phone and camera formats.** JPEG, PNG, WebP, HEIC, AVIF, TIFF, GIF, BMP, PSD and RAW files (DNG, CR2, CR3, NEF, ARW, RAF, RW2, ORF and more). JPEG XL, JPEG 2000, CRW, MRW and X3F need ExifTool.
 
 **Error level analysis** highlights regions that were edited after the last save.
 
@@ -36,7 +38,7 @@ Both are detected at startup and shown in the header.
 
 | Engine | What it adds | How to enable |
 | --- | --- | --- |
-| ExifTool | Deeper vendor maker-note decoding (shutter counts, internal serials, lens IDs) | Install it and make sure `exiftool` is on `PATH`, e.g. `winget install OliverBetz.ExifTool`. Or set `lenslock.exiftool.path` in `application.properties`. |
+| ExifTool | Deeper vendor maker-note decoding (shutter counts, internal serials, lens IDs) | On Windows run `powershell -ExecutionPolicy Bypass -File scripts/get-exiftool.ps1`, which downloads the official build into `tools/exiftool`. Elsewhere install it on `PATH`, or set `lenslock.exiftool.path` in `application.properties`. |
 | AI vision | Reads the picture itself: likely location from visual clues, legible text, sensitive items in frame, what to crop before sharing | Set `ANTHROPIC_API_KEY` in the environment before starting the backend. The model is `lenslock.ai.model` (default `claude-opus-5-5`). |
 
 AI vision only runs when you click the button, and it sends a downscaled copy of that image to the Claude API. Each run is billed to your API key.
@@ -62,6 +64,9 @@ Open http://localhost:5173. The dev server proxies `/api` to the backend.
 cd frontend && npm run lint && npm run build
 ```
 
+The backend tests include an accuracy check: 49 real camera files in `src/test/resources/samples` are compared with
+the values ExifTool reports for them, with and without ExifTool installed. The build fails when accuracy drops.
+
 ## API
 
 | Method | Path | Returns |
@@ -69,10 +74,11 @@ cd frontend && npm run lint && npm run build
 | `GET` | `/api/capabilities` | Which optional engines are active |
 | `POST` | `/api/images/analyze` | The full report as JSON |
 | `POST` | `/api/images/sanitize` | The cleaned file. Form fields `keepOrientation`, `keepColorProfile` (both default `true`). Headers `X-LensLock-Lossless` and `X-LensLock-Removed` describe what happened. |
+| `POST` | `/api/images/preview` | An upright JPEG of files browsers cannot show, such as RAW and TIFF |
 | `POST` | `/api/images/ela` | Error level map as PNG |
 | `POST` | `/api/images/insight` | AI analysis of the visible content |
 
-All `POST` endpoints take a multipart field named `image`, up to 50 MB.
+All `POST` endpoints take a multipart field named `image`, up to 100 MB.
 
 ## How it is built
 
@@ -83,5 +89,6 @@ All `POST` endpoints take a multipart field named `image`, up to 50 MB.
 ## Privacy notes
 
 - When a photo has GPS data, the location tab sends those coordinates to Esri and OpenStreetMap (map tiles and address) and Open-Meteo (weather).
+- Android usually removes the GPS location when a photo is picked for a website, and iPhones can too. Check photos from a computer to see everything that is in them.
 - Sharing a photo as a file or "document" in chat apps keeps all of its metadata. Sending it as a normal photo usually strips it.
 - A clean file can still show where it was taken. A street sign in frame is not metadata.

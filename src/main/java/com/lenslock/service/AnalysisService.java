@@ -36,6 +36,7 @@ import java.util.HexFormat;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.TimeZone;
 import java.util.regex.Matcher;
@@ -45,6 +46,11 @@ import java.util.regex.Pattern;
 @Service
 public class AnalysisService {
 
+    private static final Set<String> EXIFTOOL_ONLY = Set.of("CRW", "MRW", "X3F", "JXL", "JP2");
+    private static final Pattern ANY_DATE = Pattern.compile(
+            "^(\\d{4})[:-]?(\\d{2})[:-]?(\\d{2})(?:[ T]+(\\d{2}:\\d{2})(:\\d{2})?(?:\\.\\d+)?\\s*(Z|[+-]\\d{2}:?\\d{2})?)?.*");
+    private static final Pattern PHONE_MAKERS = Pattern.compile(
+            "(?i)apple|samsung|google|xiaomi|huawei|honor|oneplus|oppo|vivo|realme|motorola|nokia|hmd|nothing");
     private static final Pattern SERIAL = Pattern.compile("serialnumber|cameraserial|internalserial|bodyserial");
     private static final Pattern LENS_SERIAL = Pattern.compile("lensserial");
     private static final Pattern UNIQUE_ID = Pattern.compile("^(imageuniqueid|xmpmmdocumentid|xmpmmoriginaldocumentid|xmpmminstanceid|documentid|originaldocumentid)$");
@@ -73,14 +79,20 @@ public class AnalysisService {
     }
 
     public AnalysisReport analyze(String filename, byte[] bytes) {
-        String format = Bytes.sniff(bytes);
-        MetadataService.Result meta = metadataService.read(bytes);
-        Metadata md = meta.metadata();
-        TagIndex index = meta.index();
+        String format = Bytes.format(bytes, filename);
         if (format.equals("UNKNOWN")) {
             throw new IllegalArgumentException("This file is not an image format Lens-Lock understands.");
         }
-        exifTool.enrich(bytes, format.toLowerCase(), index);
+        boolean exifToolOnly = EXIFTOOL_ONLY.contains(format);
+        if (exifToolOnly && !exifTool.available()) {
+            // Without ExifTool the report would say "nothing found", which is not the same as "cannot read this".
+            throw new IllegalArgumentException(format + " files can only be read with ExifTool installed. "
+                    + "Run scripts/get-exiftool.ps1 and restart the server.");
+        }
+        MetadataService.Result meta = metadataService.read(bytes);
+        Metadata md = meta.metadata();
+        TagIndex index = meta.index();
+        exifTool.enrich(bytes, format.toLowerCase(Locale.ROOT), index, exifToolOnly);
 
         JpegStructure jpeg = format.equals("JPEG") ? JpegStructure.parse(bytes, 0) : null;
         HiddenDataScanner.Result hidden = hiddenScanner.scan(bytes, format, jpeg);
@@ -89,6 +101,12 @@ public class AnalysisService {
         // ---- dimensions -------------------------------------------------------------------
         Integer width = jpeg != null && jpeg.width > 0 ? jpeg.width : null;
         Integer height = jpeg != null && jpeg.height > 0 ? jpeg.height : null;
+        String rawSize = Bytes.isRaw(format) ? index.firstIn("Composite", "ImageSize") : null;
+        if (rawSize != null && rawSize.matches("\\d+x\\d+")) {
+            // ImageIO would report the size of the thumbnail inside a RAW file.
+            width = Integer.valueOf(rawSize.substring(0, rawSize.indexOf('x')));
+            height = Integer.valueOf(rawSize.substring(rawSize.indexOf('x') + 1));
+        }
         if (width == null) {
             int[] dims = dimensions(bytes);
             if (dims != null) {
@@ -137,12 +155,34 @@ public class AnalysisService {
         String digitized = exifDate(MetadataService.exif(md, 0x9004));
         String modified = exifDate(MetadataService.exif(md, 0x0132));
         String tz = or(MetadataService.exif(md, 0x9011), MetadataService.exif(md, 0x9010));
-        String takenAt = or(original, or(digitized, modified));
+        // A modification date is never offered as the capture date: it only says when the file was last saved.
+        String[][] dates = {
+                {original, "EXIF"},
+                {index.first("exif:DateTimeOriginal"), "XMP"},
+                {digitized, "EXIF digitised"},
+                {index.firstIn("ExifTool", "DateTimeOriginal"), "ExifTool"},
+                {index.first("photoshop:DateCreated"), "XMP Photoshop"},
+                {joinTime(index.firstIn("IPTC", "Date Created"), index.firstIn("IPTC", "Time Created")), "IPTC"},
+                {index.first("xmp:CreateDate"), "XMP created"},
+                {index.firstIn("ExifTool", "CreateDate"), "ExifTool created"}};
+        String takenAt = null, takenAtSource = null;
+        for (String[] d : dates) {
+            Matcher m = d[0] == null ? null : ANY_DATE.matcher(d[0].trim());
+            if (m == null || !m.matches() || m.group(1).equals("0000")) continue;
+            takenAt = m.group(1) + "-" + m.group(2) + "-" + m.group(3)
+                    + (m.group(4) == null ? "" : " " + m.group(4) + (m.group(5) == null ? ":00" : m.group(5)));
+            takenAtSource = d[1];
+            if (tz == null && m.group(6) != null) tz = m.group(6).equals("Z") ? "+00:00" : m.group(6);
+            break;
+        }
         boolean modifiedAfter = original != null && modified != null && !original.equals(modified);
 
         List<TimelineEvent> timeline = new ArrayList<>();
         addEvent(timeline, original, "Photo taken", "EXIF DateTimeOriginal");
         if (digitized != null && !digitized.equals(original)) addEvent(timeline, digitized, "Digitised", "EXIF DateTimeDigitized");
+        if (takenAtSource != null && takenAtSource.matches("ExifTool|IPTC")) {
+            addEvent(timeline, takenAt, "Photo taken", takenAtSource);
+        }
         if (modified != null && !modified.equals(original)) addEvent(timeline, modified, "File modified", "EXIF DateTime");
         if (location != null) addEvent(timeline, location.gpsTimestampUtc(), "GPS satellite fix (UTC)", "EXIF GPS");
         addEvent(timeline, isoDate(index.first("xmp:CreateDate")), "Created", "XMP");
@@ -151,7 +191,7 @@ public class AnalysisService {
         addEvent(timeline, isoDate(index.first("photoshop:DateCreated")), "Created", "XMP Photoshop");
         addEvent(timeline, index.first("Last Modification Time"), "Last modified", "PNG tIME chunk");
 
-        Capture capture = new Capture(takenAt, tz,
+        Capture capture = new Capture(takenAt, takenAtSource, tz,
                 MetadataService.exif(md, 0x829A), MetadataService.exif(md, 0x829D), MetadataService.exif(md, 0x8827),
                 MetadataService.exif(md, 0x920A), MetadataService.exif(md, 0xA405), MetadataService.exif(md, 0x9209),
                 MetadataService.exifInt(md, 0x0112));
@@ -190,10 +230,11 @@ public class AnalysisService {
         }
         if (software != null) {
             findings.add(new Finding("LOW", "Software", "Software version recorded",
-                    software + (make != null ? ". On phones this is the OS build, which narrows down the device and its patch level."
+                    software + (make != null && PHONE_MAKERS.matcher(make).find() ? ". On phones this is the OS build, which narrows down the device and its patch level."
                             : ". Shows which program last wrote this file."), 3));
         }
-        if (host != null) {
+        // iPhones write their own model name here, which says nothing new.
+        if (host != null && !host.equalsIgnoreCase(model)) {
             findings.add(new Finding("MEDIUM", "Device", "Computer name recorded", "Host computer: " + host + ".", 8));
         }
         List<Tag> ids = index.matching(UNIQUE_ID);
@@ -338,7 +379,9 @@ public class AnalysisService {
         if (thumb == null) return null;
         BufferedImage main = Bytes.decode(bytes, 256);
         boolean differs = main != null && differs(main, thumb);
-        return new Thumbnail(Bytes.jpegDataUrl(thumb, 0), thumb.getWidth(), thumb.getHeight(), length, differs);
+        Integer orientation = MetadataService.exifInt(md, 0x0112);
+        BufferedImage upright = Bytes.orient(Bytes.toRgb(thumb, 0), orientation == null ? 1 : orientation);
+        return new Thumbnail(Bytes.jpegDataUrl(upright, 0), thumb.getWidth(), thumb.getHeight(), length, differs);
     }
 
     /** Structural comparison on 24×24 greyscale grids; tolerant of letterboxing and recompression. */
@@ -488,6 +531,10 @@ public class AnalysisService {
 
     private static String or(String a, String b) {
         return a != null && !a.isBlank() ? a : (b != null && !b.isBlank() ? b : null);
+    }
+
+    private static String joinTime(String date, String time) {
+        return date == null || time == null ? date : date + " " + time;
     }
 
     private static String join(String a, String b) {
