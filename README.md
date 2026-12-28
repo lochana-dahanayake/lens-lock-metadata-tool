@@ -1,49 +1,87 @@
-# 🔒 Lens-Lock
+# Lens-Lock
 
-Lens-Lock is a digital privacy tool designed to analyze and secure image metadata. It checks if an image contains hidden data (like GPS coordinates or Device models) and allows users to "clean" that data to make the image safe for sharing.
+Image privacy forensics. Drop a photo in and Lens-Lock shows everything the file gives away, infers what it can when the metadata has been removed, and hands back a clean copy with the pixels untouched.
 
-## ⚠️ Important Note on Images
-**This tool works best with "Raw" original photos** (e.g., photos taken directly from your camera or transferred via cable/email).
+## What it does
 
-If you try to use an image downloaded from **Facebook, Instagram, or WhatsApp**, it likely won't show any hidden data.
-*   **Reason:** Social media platforms automatically run "scrubbers" that delete this metadata to save storage space and protect user privacy.
-*   **To Test:** Take a photo with your phone (make sure Location is ON) and transfer it to your PC via USB or email to keep the data intact.
+**Reads everything in the file.** Every EXIF, maker-note, XMP, IPTC and ICC tag, grouped and searchable. The report pulls out what matters: GPS position (with altitude, camera direction and accuracy), device and lens, serial numbers, owner names, software, and a timeline built from every timestamp in the file.
 
-## 🛠️ How It Works (Technically)
-1.  **Binary Analysis (Java Backend):**
-    *   The Spring Boot server receives the file stream and uses the `metadata-extractor` library to parse specific "EXIF tags."
-    *   It extracts raw GPS coordinates, Device Model, Software version, and Capture Time.
-2.  **Visualization (React Frontend):** 
-    *   **City Detection:** Uses the **BigDataCloud API** (Reverse Geocoding) to convert raw coordinates into a City/Country name (e.g., "Colombo, Sri Lanka").
-    *   **Satellite Mapping:** Uses **Leaflet.js** with **Esri World Imagery** tiles to show a high-resolution satellite view of the location.
-    *   **Verification:** Includes a direct link to open the coordinates in **Google Maps** for external verification.
-3.  **Sanitization:** 
-    *   When "Download Safe Copy" is clicked, the backend reconstructs the image pixel-by-pixel using Java's `ImageIO`, intentionally dropping the metadata headers while preserving image quality.
+**Works out where a file has been when the metadata is gone.** Metadata stripped by WhatsApp, Facebook or Instagram cannot be recovered. What survives is still informative:
 
-## 🧪 Development Process
-I built this project in two stages to simulate a real software engineering workflow:
-1.  **API First:** I started by building the Java Backend and testing the endpoints using **Postman**. I verified I could send a `POST` request with a raw image and receive a structured JSON response.
-2.  **UI Integration:** Once the backend logic was robust, I built the React interface to visualize the data, handling file uploads and map rendering.
+- filename conventions (`IMG-20240115-WA0012.jpg` is WhatsApp and leaks the date; `FB_IMG_<epoch>` is Facebook; Pixel, Samsung, Telegram, Signal and screenshot patterns are recognised too)
+- the `FBMD` tracking tag Meta writes into images it serves
+- estimated JPEG quality and progressive encoding
+- platform resize caps and screen resolutions
 
-## 💻 Tech Stack & APIs
-*   **Backend:** Java 17, Spring Boot (REST API)
-*   **Frontend:** React.js, Tailwind CSS (Vite)
-*   **Mapping Engine:** Leaflet.js
-*   **Map Tiles:** Esri World Imagery (Satellite View)
-*   **External APIs:**
+**Finds what viewers never show.**
 
+- the EXIF preview thumbnail, flagged when it no longer matches the picture (a crop or redaction that left the original behind)
+- secondary images stored after the main one (depth maps, gain maps, full-size previews)
+- motion / live photo video hidden inside a still
+- archives or unidentified bytes appended after the end of the image
+- JPEG comments and PNG text chunks
+- AI generation prompts (AUTOMATIC1111, ComfyUI, InvokeAI, NovelAI) and Content Credentials (C2PA)
 
-## 🛑 Privacy Warning
-This tool demonstrates a real privacy risk.
+**Scores the risk** from 0 to 100 with a list of findings, each explained in plain language.
 
-When you send **Raw Images** (via Email, AirDrop, or as "Documents" in chat apps), you are often sharing your **exact home or work location** without realizing it.
+**Cleans losslessly.** JPEG, PNG and WebP are rewritten at the container level: metadata segments are cut out and the compressed image data is copied byte-for-byte, so there is no re-encoding and no quality loss. You can keep the orientation flag (so portrait photos stay upright) and the colour profile. The cleaned file is then run back through the full analysis to show what is left. Other formats that Java can decode are re-encoded as PNG; HEIC can be analysed but not cleaned.
 
-**Best Practice:**
-*   Turn off "Location Tags" in your Camera settings if you don't need them.
-*   Use tools like **Lens-Lock** to sanitize sensitive photos before sharing them publicly or with strangers.
-    *   **BigDataCloud** (Free Reverse Geocoding for City Names)
-    *   **Google Maps** (External Link integration)
-*   **Data Handling:** In-memory binary processing (No database required)
+**Error level analysis** highlights regions that were edited after the last save.
 
-## 🔮 Future Improvements
-Maybe be i will add more features later like when downloading the safe copy, select the options that need to keep/remove and add support for bulk processing (multiple images at once).
+**Shows what coordinates make possible.** When GPS is present, the location tab resolves the street address and looks up the historical weather at that place and hour.
+
+## Optional engines
+
+Both are detected at startup and shown in the header.
+
+| Engine | What it adds | How to enable |
+| --- | --- | --- |
+| ExifTool | Deeper vendor maker-note decoding (shutter counts, internal serials, lens IDs) | Install it and make sure `exiftool` is on `PATH`, e.g. `winget install OliverBetz.ExifTool`. Or set `lenslock.exiftool.path` in `application.properties`. |
+| AI vision | Reads the picture itself: likely location from visual clues, legible text, sensitive items in frame, what to crop before sharing | Set `ANTHROPIC_API_KEY` in the environment before starting the backend. The model is `lenslock.ai.model` (default `claude-opus-5-5`). |
+
+AI vision only runs when you click the button, and it sends a downscaled copy of that image to the Claude API. Each run is billed to your API key.
+
+## Running it
+
+Requirements: Java 17+ and Node 20+.
+
+```bash
+# backend, http://localhost:8080
+./mvnw spring-boot:run
+
+# frontend, http://localhost:5173
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. The dev server proxies `/api` to the backend.
+
+```bash
+./mvnw test          # backend tests
+cd frontend && npm run lint && npm run build
+```
+
+## API
+
+| Method | Path | Returns |
+| --- | --- | --- |
+| `GET` | `/api/capabilities` | Which optional engines are active |
+| `POST` | `/api/images/analyze` | The full report as JSON |
+| `POST` | `/api/images/sanitize` | The cleaned file. Form fields `keepOrientation`, `keepColorProfile` (both default `true`). Headers `X-LensLock-Lossless` and `X-LensLock-Removed` describe what happened. |
+| `POST` | `/api/images/ela` | Error level map as PNG |
+| `POST` | `/api/images/insight` | AI analysis of the visible content |
+
+All `POST` endpoints take a multipart field named `image`, up to 50 MB.
+
+## How it is built
+
+- **Backend:** Spring Boot 4, Java 17. `metadata-extractor` for tag parsing, TwelveMonkeys ImageIO for WebP and CMYK JPEG decoding, the Anthropic Java SDK for AI vision. The JPEG, PNG and WebP container parsing, hidden-data scan and lossless rewriting are in `com.lenslock.forensics` and `com.lenslock.service`.
+- **Frontend:** React 19, Vite, Tailwind CSS, Leaflet.
+- Files are processed in memory and never written to disk, except for a temporary file while ExifTool runs.
+
+## Privacy notes
+
+- When a photo has GPS data, the location tab sends those coordinates to Esri and OpenStreetMap (map tiles and address) and Open-Meteo (weather).
+- Sharing a photo as a file or "document" in chat apps keeps all of its metadata. Sending it as a normal photo usually strips it.
+- A clean file can still show where it was taken. A street sign in frame is not metadata.

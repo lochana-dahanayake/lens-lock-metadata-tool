@@ -1,178 +1,253 @@
-import { useState } from 'react';
-import axios from 'axios';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDropzone } from 'react-dropzone';
-import MapDisplay from './MapDisplay';
+import { Aperture, EyeOff, FileSearch, ImagePlus, MapPin, ShieldCheck, Trash2, X } from 'lucide-react';
+import { analyze, describeError, download, getCapabilities, sanitize } from './api';
+import Report from './components/Report';
+import { Badge, Spinner } from './components/ui';
+import { formatSize } from './components/theme';
 
-function App() {
-    const [report, setReport] = useState(null);
-    const [currentFile, setCurrentFile] = useState(null);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState(null);
+const ACCEPT = { 'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.avif', '.tif', '.tiff', '.gif', '.bmp', '.dng', '.cr2', '.nef', '.arw'] };
 
-    const onDrop = async (acceptedFiles) => {
-        const file = acceptedFiles[0];
-        if (!file) return;
+export default function App() {
+    const [items, setItems] = useState([]);
+    const [activeId, setActiveId] = useState(null);
+    const [caps, setCaps] = useState(null);
+    const [serverDown, setServerDown] = useState(false);
+    const [bulk, setBulk] = useState(null);
+    const nextId = useRef(1);
 
-        setCurrentFile(file); // Save file info (contains size)
-        setLoading(true);
-        setError(null);
-        setReport(null);
+    useEffect(() => {
+        getCapabilities().then(setCaps).catch(() => setServerDown(true));
+    }, []);
 
-        const formData = new FormData();
-        formData.append("image", file);
+    const patch = useCallback((id, changes) => {
+        setItems((list) => list.map((it) => (it.id === id ? { ...it, ...changes } : it)));
+    }, []);
 
-        try {
-            const response = await axios.post("http://localhost:8080/api/images/analyze", formData, {
-                headers: { "Content-Type": "multipart/form-data" },
-            });
-            setReport(response.data);
-        } catch (err) {
-            console.error(err);
-            setError("❌ Backend Connection Failed. Is IntelliJ Server running?");
-        } finally {
-            setLoading(false);
+    const onDrop = useCallback((files) => {
+        if (!files.length) return;
+        const added = files.map((file) => ({
+            id: nextId.current++, file, url: URL.createObjectURL(file), status: 'analyzing',
+        }));
+        setItems((list) => [...list, ...added]);
+        setActiveId((current) => current ?? added[0].id);
+        added.forEach(async (item) => {
+            try {
+                const report = await analyze(item.file);
+                setServerDown(false);
+                patch(item.id, { status: 'done', report });
+            } catch (err) {
+                patch(item.id, { status: 'error', error: await describeError(err) });
+            }
+        });
+    }, [patch]);
+
+    const remove = (id) => {
+        setItems((list) => {
+            const gone = list.find((it) => it.id === id);
+            if (gone) URL.revokeObjectURL(gone.url);
+            const rest = list.filter((it) => it.id !== id);
+            if (id === activeId) setActiveId(rest[0]?.id ?? null);
+            return rest;
+        });
+    };
+
+    const cleanAll = async () => {
+        const ready = items.filter((it) => it.status === 'done');
+        let failed = 0;
+        for (let i = 0; i < ready.length; i++) {
+            setBulk(`Cleaning ${i + 1} of ${ready.length}…`);
+            try {
+                const result = await sanitize(ready[i].file, { keepOrientation: true, keepColorProfile: true });
+                download(result.blob, result.name);
+            } catch {
+                failed++;
+            }
         }
+        setBulk(failed ? `${failed} file(s) could not be cleaned` : `${ready.length} clean copies downloaded`);
+        setTimeout(() => setBulk(null), 4000);
     };
 
-    const handleSanitize = async () => {
-        if (!currentFile) return;
-
-        const formData = new FormData();
-        formData.append("image", currentFile);
-
-        try {
-            const response = await axios.post("http://localhost:8080/api/images/sanitize", formData, {
-                headers: { "Content-Type": "multipart/form-data" },
-                responseType: 'blob',
-            });
-
-            const url = window.URL.createObjectURL(new Blob([response.data]));
-            const link = document.createElement('a');
-            link.href = url;
-            link.setAttribute('download', `safe_${currentFile.name}`);
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-
-        } catch (err) {
-            console.error(err);
-            alert("Failed to download safe image.");
-        }
-    };
-
-    const { getRootProps, getInputProps, isDragActive } = useDropzone({ onDrop });
-
-    // Helper: Convert "2025:11:28 15:25:01" -> Date & Time
-    const formatDateTime = (rawString) => {
-        if (!rawString) return { date: "Unknown", time: "--:--" };
-        const parts = rawString.split(" ");
-        const date = parts[0] ? parts[0].replace(/:/g, "-") : "Unknown";
-        const time = parts[1] || "--:--";
-        return { date, time };
-    };
-
-    // Helper: Convert raw bytes to MB/KB
-    const formatFileSize = (bytes) => {
-        if (bytes === 0) return '0 Bytes';
-        const k = 1024;
-        const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-        const i = Math.floor(Math.log(bytes) / Math.log(k));
-        return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-    };
-
-    const timeData = report ? formatDateTime(report.dateTimeTaken) : null;
+    const { getRootProps, getInputProps, isDragActive, open } = useDropzone({ onDrop, accept: ACCEPT, noClick: true, noKeyboard: true });
+    const active = items.find((it) => it.id === activeId);
 
     return (
-        <div className="min-h-screen bg-black text-green-500 p-10 font-mono">
-            <div className="max-w-4xl mx-auto">
-                <h1 className="text-4xl font-bold mb-8 border-b border-green-800 pb-4 flex items-center gap-3">
-                    LENS-LOCK v1.0 🔒
-                </h1>
-
-                <div
-                    {...getRootProps()}
-                    className={`border-2 border-dashed p-12 text-center cursor-pointer transition-all rounded-lg
-          ${isDragActive ? 'border-green-400 bg-green-900/20' : 'border-gray-800 hover:border-green-600 hover:bg-gray-900'}`}
-                >
-                    <input {...getInputProps()} />
-                    {loading ? (
-                        <div className="flex flex-col items-center gap-2">
-                            <div className="w-6 h-6 border-2 border-green-500 border-t-transparent rounded-full animate-spin"></div>
-                            <p className="animate-pulse tracking-widest">DECRYPTING BINARY DATA...</p>
-                        </div>
-                    ) : (
-                        <p className="text-gray-500 hover:text-green-400 transition-colors">DROP TARGET IMAGE HERE</p>
-                    )}
+        <div {...getRootProps()} className="min-h-screen">
+            <input {...getInputProps()} />
+            {isDragActive && (
+                <div className="pointer-events-none fixed inset-0 z-[2000] flex items-center justify-center bg-ink-950/80 backdrop-blur-sm">
+                    <div className="rounded-2xl border-2 border-dashed border-emerald-400 px-16 py-12 text-lg font-medium text-emerald-300">
+                        Drop to analyse
+                    </div>
                 </div>
+            )}
 
-                {error && <div className="mt-4 text-red-400 bg-red-900/20 border border-red-500 p-3 rounded">{error}</div>}
-
-                {report && (
-                    <div className="mt-8 animate-fade-in">
-                        <div className="flex justify-between items-center mb-4 border-l-4 border-green-500 pl-3">
-                            <h2 className="text-xl font-bold text-white">FORENSIC REPORT</h2>
-
-                            <button
-                                onClick={handleSanitize}
-                                className="bg-green-600 hover:bg-green-500 text-black font-bold py-2 px-4 rounded flex items-center gap-2 transition-colors text-sm"
-                            >
-                                🛡️ DOWNLOAD SAFE COPY
-                            </button>
+            <header className="border-b border-ink-700/70 bg-ink-950/70 backdrop-blur">
+                <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-3.5">
+                    <div className="flex items-center gap-3">
+                        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-400/10 ring-1 ring-emerald-400/30">
+                            <Aperture size={19} className="text-emerald-400" />
                         </div>
-
-                        <div className="bg-gray-900 p-6 rounded border border-gray-800 grid grid-cols-1 md:grid-cols-2 gap-6">
-
-                            {/* Row 1 */}
-                            <div className="border-b border-gray-800 pb-2">
-                                <p className="text-xs text-gray-500 mb-1">FILE NAME</p>
-                                <p className="text-white break-all">{report.fileName}</p>
-                            </div>
-
-                            {/* NEW: File Size Box */}
-                            <div className="border-b border-gray-800 pb-2">
-                                <p className="text-xs text-gray-500 mb-1">FILE SIZE</p>
-                                <p className="text-white">{currentFile ? formatFileSize(currentFile.size) : "Unknown"}</p>
-                            </div>
-
-                            {/* Row 2 */}
-                            <div className="border-b border-gray-800 pb-2">
-                                <p className="text-xs text-gray-500 mb-1">DEVICE MODEL</p>
-                                <p className="text-yellow-300 font-bold">{report.deviceModel || "Unknown Device"}</p>
-                            </div>
-                            <div className="border-b border-gray-800 pb-2">
-                                <p className="text-xs text-gray-500 mb-1">LOCATION TAG</p>
-                                {report.hasGpsData ? (
-                                    <span className="text-red-500 font-bold bg-red-900/30 px-2 py-0.5 rounded animate-pulse">ON</span>
-                                ) : (
-                                    <span className="text-green-500 font-bold bg-green-900/30 px-2 py-0.5 rounded">OFF</span>
-                                )}
-                            </div>
-
-                            {/* Row 3 */}
-                            <div className="border-b border-gray-800 pb-2 md:border-b-0">
-                                <p className="text-xs text-gray-500 mb-1">DATE CAPTURED</p>
-                                <p className="text-white">{timeData.date}</p>
-                            </div>
-                            <div>
-                                <p className="text-xs text-gray-500 mb-1">TIME CAPTURED</p>
-                                <p className="text-white">{timeData.time}</p>
-                            </div>
-
+                        <div>
+                            <h1 className="text-[15px] font-semibold leading-tight text-white">Lens-Lock</h1>
+                            <p className="text-xs text-zinc-500">Image privacy forensics</p>
                         </div>
-
-                        {report.hasGpsData && (
-                            <div className="mt-6 border border-red-900/50 rounded overflow-hidden">
-                                <div className="bg-red-900/20 p-2 text-center text-red-400 text-xs tracking-widest">
-                                    ⚠️ GEOLOCATION DATA EXPOSED
-                                </div>
-                                <MapDisplay lat={report.latitude} lng={report.longitude} />
-                            </div>
+                    </div>
+                    <div className="flex items-center gap-2 text-xs">
+                        {caps && (
+                            <>
+                                <EngineChip on label="Metadata engine" hint="EXIF, maker notes, XMP, IPTC, ICC" />
+                                <EngineChip on={caps.exiftool} label={caps.exiftool ? `ExifTool ${caps.exiftoolVersion}` : 'ExifTool'}
+                                    hint={caps.exiftool ? 'Deep maker-note decoding is active' : 'Not installed. Install ExifTool for deeper maker-note decoding.'} />
+                                <EngineChip on={caps.ai} label="AI vision"
+                                    hint={caps.ai ? 'Visual content analysis is available' : 'Set ANTHROPIC_API_KEY on the server to enable'} />
+                            </>
                         )}
                     </div>
-                )}
-            </div>
+                </div>
+            </header>
+
+            {serverDown && (
+                <div className="border-b border-rose-500/30 bg-rose-500/10 px-5 py-2 text-center text-sm text-rose-200">
+                    Cannot reach the Lens-Lock server on port 8080. Start the Spring Boot app, then drop your image again.
+                </div>
+            )}
+
+            {items.length === 0 ? (
+                <Landing open={open} />
+            ) : (
+                <main className="mx-auto grid max-w-7xl gap-5 px-5 py-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+                    <aside className="space-y-3 lg:sticky lg:top-6 lg:self-start">
+                        <button onClick={open} className="btn-ghost w-full border-dashed py-3">
+                            <ImagePlus size={16} /> Add images
+                        </button>
+                        <ul className="max-h-[60vh] space-y-1.5 overflow-y-auto pr-1">
+                            {items.map((it) => (
+                                <li key={it.id}>
+                                    <div
+                                        role="button" tabIndex={0}
+                                        onClick={() => setActiveId(it.id)}
+                                        onKeyDown={(e) => e.key === 'Enter' && setActiveId(it.id)}
+                                        className={`group flex cursor-pointer items-center gap-3 rounded-lg border p-2 transition-colors ${it.id === activeId ? 'border-emerald-400/50 bg-ink-800' : 'border-transparent hover:bg-ink-850'}`}
+                                    >
+                                        <img src={it.url} alt="" className="h-11 w-11 shrink-0 rounded-md bg-ink-800 object-cover" />
+                                        <div className="min-w-0 flex-1">
+                                            <p className="truncate text-sm text-zinc-100">{it.file.name}</p>
+                                            <div className="mt-0.5 flex items-center gap-2 text-xs text-zinc-500">
+                                                {it.status === 'analyzing' && <Spinner label="Analysing" />}
+                                                {it.status === 'error' && <span className="text-rose-300">Failed</span>}
+                                                {it.status === 'done' && (
+                                                    <>
+                                                        <Badge level={it.report.riskLevel}>{it.report.riskScore}</Badge>
+                                                        <span>{formatSize(it.file.size)}</span>
+                                                    </>
+                                                )}
+                                            </div>
+                                        </div>
+                                        <button
+                                            aria-label={`Remove ${it.file.name}`}
+                                            onClick={(e) => { e.stopPropagation(); remove(it.id); }}
+                                            className="rounded p-1 text-zinc-600 opacity-0 hover:bg-ink-700 hover:text-zinc-200 focus:opacity-100 group-hover:opacity-100"
+                                        >
+                                            <X size={14} />
+                                        </button>
+                                    </div>
+                                </li>
+                            ))}
+                        </ul>
+                        {items.filter((it) => it.status === 'done').length > 1 && (
+                            <button onClick={cleanAll} disabled={!!bulk} className="btn-primary w-full">
+                                <ShieldCheck size={16} /> {bulk || 'Clean & download all'}
+                            </button>
+                        )}
+                        {items.length > 1 && (
+                            <button onClick={() => { items.forEach((it) => URL.revokeObjectURL(it.url)); setItems([]); setActiveId(null); }}
+                                className="btn w-full text-zinc-500 hover:text-zinc-200">
+                                <Trash2 size={14} /> Clear list
+                            </button>
+                        )}
+                    </aside>
+
+                    <section className="min-w-0">
+                        {active?.status === 'analyzing' && <Analysing item={active} />}
+                        {active?.status === 'error' && (
+                            <div className="panel p-10 text-center">
+                                <p className="text-base font-medium text-white">This file could not be analysed</p>
+                                <p className="mt-2 text-sm text-rose-200">{active.error}</p>
+                            </div>
+                        )}
+                        {active?.status === 'done' && <Report key={active.id} item={active} patch={patch} caps={caps} />}
+                    </section>
+                </main>
+            )}
         </div>
     );
 }
 
-export default App;
+function EngineChip({ on, label, hint }) {
+    return (
+        <span title={hint} className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 sm:inline-flex ${on ? 'border-emerald-400/30 text-emerald-300' : 'border-ink-700 text-zinc-500'}`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${on ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
+            {label}
+        </span>
+    );
+}
+
+function Analysing({ item }) {
+    return (
+        <div className="panel flex flex-col items-center gap-5 p-12">
+            <div className="relative h-48 w-72 overflow-hidden rounded-lg bg-ink-800">
+                <img src={item.url} alt="" className="h-full w-full object-cover opacity-60" />
+                <div className="absolute inset-x-0 top-0 h-1/4 animate-scan bg-gradient-to-b from-transparent via-emerald-400/30 to-transparent" />
+            </div>
+            <Spinner label="Reading metadata, scanning for hidden data, fingerprinting the source…" />
+        </div>
+    );
+}
+
+const FEATURES = [
+    { icon: MapPin, title: 'Everything the file says', text: 'GPS, device, serial numbers, owner names, edit history and every maker-note tag, grouped and searchable.' },
+    { icon: FileSearch, title: 'What survives stripping', text: 'When metadata is gone, filename patterns, compression fingerprints and platform tags still show where a file has been.' },
+    { icon: EyeOff, title: 'What viewers never show', text: 'Embedded previews of the uncropped original, motion-photo videos, AI prompts and data appended after the image.' },
+    { icon: ShieldCheck, title: 'Lossless cleaning', text: 'Metadata is cut out at the container level. Pixels are copied byte-for-byte, then the result is re-scanned to prove it.' },
+];
+
+function Landing({ open }) {
+    return (
+        <main className="mx-auto max-w-5xl px-5 pb-16 pt-14">
+            <div className="mx-auto max-w-2xl text-center">
+                <h2 className="text-4xl font-semibold tracking-tight text-white sm:text-5xl">
+                    See what your photos <span className="text-emerald-400">give away</span>
+                </h2>
+                <p className="mt-4 text-base text-zinc-400">
+                    A photo carries more than pixels. Lens-Lock reads everything inside the file, infers what it can when
+                    the metadata has been removed, and hands back a clean copy.
+                </p>
+            </div>
+
+            <button
+                onClick={open}
+                className="group mx-auto mt-10 flex w-full max-w-2xl flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-ink-600 bg-ink-900/60 px-6 py-14 transition-colors hover:border-emerald-400/60 hover:bg-ink-850"
+            >
+                <span className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-400/10 text-emerald-400 transition-transform group-hover:scale-105">
+                    <ImagePlus size={26} />
+                </span>
+                <span className="text-lg font-medium text-white">Drop images here or click to browse</span>
+                <span className="text-sm text-zinc-500">JPEG, PNG, WebP, HEIC, TIFF and RAW · several at once · up to 50 MB each</span>
+            </button>
+            <p className="mt-3 text-center text-xs text-zinc-600">
+                Files are processed in memory by your own local server and never stored.
+            </p>
+
+            <div className="mt-14 grid gap-4 sm:grid-cols-2">
+                {FEATURES.map(({ icon: Icon, title, text }) => (
+                    <div key={title} className="panel p-5">
+                        <Icon size={18} className="text-emerald-400" />
+                        <h3 className="mt-3 text-sm font-semibold text-white">{title}</h3>
+                        <p className="mt-1.5 text-sm leading-relaxed text-zinc-400">{text}</p>
+                    </div>
+                ))}
+            </div>
+        </main>
+    );
+}
