@@ -86,6 +86,13 @@ class LensLockApplicationTests {
     }
 
     @Test
+    void graphicsAreNotSaidToBeStripped() throws Exception {
+        assertEquals("No metadata, so the source cannot be confirmed",
+                analysis.analyze("drawing.png", Bytes.encode(picture(), "png")).origin().verdict());
+        assertTrue(analysis.analyze("download.jpg", Bytes.encode(picture(), "jpg")).origin().verdict().startsWith("Metadata stripped"));
+    }
+
+    @Test
     void locationBlankedByAndroidIsReportedAsRemoved() throws Exception {
         AnalysisReport report = analysis.analyze("photo.jpg", withExif(Bytes.encode(picture(), "jpg"), blankedGps()));
         assertNull(report.location());

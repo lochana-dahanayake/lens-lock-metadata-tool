@@ -82,6 +82,10 @@ All `POST` endpoints take a multipart field named `image`, up to 100 MB.
 - **Frontend:** React 19, Vite, Tailwind CSS, Leaflet.
 - Files are processed in memory and never written to disk, except for a temporary file while ExifTool runs.
 
+## Credits
+
+The example photo on the first page (`frontend/public/example-aurora.jpg`) is by NASA, taken from the International Space Station. Its metadata is original.
+
 ## Privacy notes
 
 - When a photo has GPS data, the location tab sends those coordinates to Esri and OpenStreetMap (map tiles and address) and Open-Meteo (weather).

@@ -3,28 +3,65 @@
 @tailwind utilities;
 
 @layer base {
-  html { color-scheme: dark; }
-  body {
-    @apply bg-ink-950 text-zinc-300 font-sans antialiased;
-    background-image:
-      radial-gradient(900px 500px at 85% -10%, rgba(52, 211, 153, 0.07), transparent 60%),
-      radial-gradient(700px 400px at -10% 10%, rgba(56, 189, 248, 0.05), transparent 60%);
-    background-attachment: fixed;
+  /* The dark pages of a photo album. */
+  :root {
+    color-scheme: dark;
+    --page: 41 55 66;
+    --paper: 54 70 82;
+    --tray: 35 47 57;
+    --line: 84 102 115;
+    --ink: 244 246 246;
+    --soft: 214 222 226;
+    --mute: 184 197 204;
+    --accent: 168 207 238;
+    --alarm: 255 170 160;
+    --high: 250 184 128;
+    --caution: 240 212 128;
+    --clean: 160 220 180;
   }
-  ::selection { @apply bg-emerald-400/30; }
-  * { scrollbar-width: thin; scrollbar-color: #33403f transparent; }
-  :focus-visible { @apply outline-none ring-2 ring-emerald-400/60 ring-offset-2 ring-offset-ink-950; }
+  /* Prints are white paper, so text on them is dark. */
+  .print {
+    color-scheme: light;
+    --tray: 226 230 231;
+    --ink: 21 32 43;
+    --soft: 58 70 80;
+    --mute: 77 89 97;
+    --accent: 15 76 129;
+  }
+  body { @apply bg-page font-sans text-base text-ink antialiased; font-variant-numeric: tabular-nums; }
+  ::selection { @apply bg-accent text-page; }
+  :focus-visible { @apply outline outline-[3px] outline-offset-2 outline-accent; }
 }
 
 @layer components {
-  .panel { @apply rounded-xl border border-ink-700 bg-ink-900/70; }
-  .label { @apply text-[11px] font-medium uppercase tracking-wider text-zinc-500; }
-  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50; }
-  .btn-primary { @apply btn bg-emerald-400 text-ink-950 hover:bg-emerald-300; }
-  .btn-ghost { @apply btn border border-ink-700 bg-ink-850 text-zinc-200 hover:border-ink-600 hover:bg-ink-800; }
+  .label { @apply text-sm text-mute; }
+  .link { @apply text-accent underline decoration-accent/50 underline-offset-4 hover:decoration-accent; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-[4px] px-4 py-2.5 text-[15px] font-semibold disabled:cursor-not-allowed disabled:opacity-60; }
+  .btn-primary { @apply btn bg-ink text-page hover:bg-white; }
+  .btn-ghost { @apply btn border border-mute/60 text-ink hover:border-ink; }
+
+  /* A photo print: white border, resting on the grey. */
+  .print { @apply relative bg-white p-3 text-ink; box-shadow: 0 2px 6px rgba(12, 20, 27, 0.35); }
+  /* The paper corners that hold a print in an album. */
+  .mounted::after {
+    content: '';
+    position: absolute;
+    inset: -5px;
+    pointer-events: none;
+    --c: #131d25;
+    background:
+      linear-gradient(135deg, var(--c) 50%, transparent 0) left top,
+      linear-gradient(225deg, var(--c) 50%, transparent 0) right top,
+      linear-gradient(45deg, var(--c) 50%, transparent 0) left bottom,
+      linear-gradient(315deg, var(--c) 50%, transparent 0) right bottom;
+    background-size: 30px 30px;
+    background-repeat: no-repeat;
+  }
 }
 
-/* Leaflet on a dark page */
-.leaflet-container { background: #0d1112; font-family: inherit; }
-.leaflet-control-attribution { background: rgba(7, 9, 10, 0.7) !important; color: #71717a !important; }
-.leaflet-control-attribution a { color: #a1a1aa !important; }
+.leaflet-container { background: rgb(var(--tray)); font-family: inherit; }
+.leaflet-control-attribution { color: #15202b; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
