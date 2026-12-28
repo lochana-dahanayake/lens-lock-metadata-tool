@@ -1,5 +1,7 @@
 # Lens-Lock
 
+**Live: https://lens-lock.onrender.com** (free hosting, so the first visit can take a minute to wake up)
+
 Image privacy forensics. Drop a photo in and Lens-Lock shows everything the file gives away, infers what it can when the metadata has been removed, and hands back a clean copy with the pixels untouched.
 
 ## What it does
