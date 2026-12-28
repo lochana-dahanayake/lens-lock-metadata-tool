@@ -1,3 +1,30 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  html { color-scheme: dark; }
+  body {
+    @apply bg-ink-950 text-zinc-300 font-sans antialiased;
+    background-image:
+      radial-gradient(900px 500px at 85% -10%, rgba(52, 211, 153, 0.07), transparent 60%),
+      radial-gradient(700px 400px at -10% 10%, rgba(56, 189, 248, 0.05), transparent 60%);
+    background-attachment: fixed;
+  }
+  ::selection { @apply bg-emerald-400/30; }
+  * { scrollbar-width: thin; scrollbar-color: #33403f transparent; }
+  :focus-visible { @apply outline-none ring-2 ring-emerald-400/60 ring-offset-2 ring-offset-ink-950; }
+}
+
+@layer components {
+  .panel { @apply rounded-xl border border-ink-700 bg-ink-900/70; }
+  .label { @apply text-[11px] font-medium uppercase tracking-wider text-zinc-500; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply btn bg-emerald-400 text-ink-950 hover:bg-emerald-300; }
+  .btn-ghost { @apply btn border border-ink-700 bg-ink-850 text-zinc-200 hover:border-ink-600 hover:bg-ink-800; }
+}
+
+/* Leaflet on a dark page */
+.leaflet-container { background: #0d1112; font-family: inherit; }
+.leaflet-control-attribution { background: rgba(7, 9, 10, 0.7) !important; color: #71717a !important; }
+.leaflet-control-attribution a { color: #a1a1aa !important; }
